@@ -1,0 +1,99 @@
+"""
+FastAPI 应用主入口
+"""
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from loguru import logger
+import sys
+
+from app.config import settings
+from app.database import init_db
+from app.routers import papers_router, citations_router, sync_router, dashboard_router
+
+# 配置日志
+logger.remove()
+logger.add(sys.stdout, level="INFO", format="{time} | {level} | {message}")
+
+# 创建FastAPI应用
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    description="""
+    科研文献及学者关系管理系统 API
+    
+    ## 功能模块
+    - **论文管理**: CRUD操作管理个人论文库
+    - **引用追踪**: 追踪论文引用关系和引用者信息
+    - **学者画像**: 识别引用者是否为大佬（IEEE Fellow等）
+    - **数据同步**: 从Google Scholar同步数据（Mock实现）
+    
+    ## 技术栈
+    - FastAPI + SQLAlchemy + SQLite
+    - Vue 3 + TailwindCSS (前端)
+    """,
+    docs_url="/docs",
+    redoc_url="/redoc"
+)
+
+# 配置CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 注册路由
+app.include_router(papers_router, prefix=settings.API_PREFIX)
+app.include_router(citations_router, prefix=settings.API_PREFIX)
+app.include_router(sync_router, prefix=settings.API_PREFIX)
+app.include_router(dashboard_router, prefix=settings.API_PREFIX)
+
+
+@app.on_event("startup")
+async def startup_event():
+    """应用启动时执行"""
+    logger.info("=" * 50)
+    logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
+    logger.info("=" * 50)
+    
+    # 初始化数据库
+    init_db()
+    logger.info("Database initialized")
+    
+    logger.info(f"API Documentation: http://localhost:8000/docs")
+    logger.info(f"CORS Origins: {settings.CORS_ORIGINS}")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """应用关闭时执行"""
+    logger.info("Shutting down application...")
+
+
+@app.get("/", tags=["root"])
+async def root():
+    """根路径"""
+    return {
+        "name": settings.APP_NAME,
+        "version": settings.APP_VERSION,
+        "status": "running",
+        "docs": "/docs"
+    }
+
+
+@app.get("/health", tags=["health"])
+async def health_check():
+    """健康检查"""
+    return {"status": "healthy"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "app.main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=True
+    )
