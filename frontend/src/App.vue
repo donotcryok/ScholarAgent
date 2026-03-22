@@ -73,15 +73,47 @@ import { ref } from 'vue'
 import { syncFromScholar } from './api'
 
 const syncing = ref(false)
+const syncMessage = ref(null)
 
 const syncData = async () => {
+  // 需要用户输入论文标题
+  const paperTitle = prompt('请输入要同步的论文标题：')
+  if (!paperTitle || !paperTitle.trim()) {
+    alert('请输入有效的论文标题')
+    return
+  }
+  
   syncing.value = true
+  syncMessage.value = null
+  
   try {
-    const result = await syncFromScholar()
-    alert(result.message || '同步成功！')
+    console.log('[App同步] 开始同步论文:', paperTitle)
+    const result = await syncFromScholar(paperTitle.trim())
+    
+    if (result.code === 200) {
+      const citationsCount = result.data?.citations_count || 0
+      syncMessage.value = { type: 'success', text: `同步成功！获取到 ${citationsCount} 条引用数据` }
+      alert(`同步成功！获取到 ${citationsCount} 条引用数据`)
+    } else {
+      syncMessage.value = { type: 'error', text: result.message || '同步失败' }
+      alert(result.message || '同步失败')
+    }
   } catch (error) {
-    console.error('Sync error:', error)
-    alert('同步失败，请稍后重试')
+    console.error('[App同步] 同步失败:', error)
+    let errorMessage = '同步失败，请稍后重试'
+    if (error.response) {
+      if (error.response.status === 422) {
+        errorMessage = '请求参数错误 (422)，请检查论文标题'
+      } else if (error.response.status === 500) {
+        errorMessage = '服务器内部错误，请检查 API Key 配置'
+      } else if (error.response.data?.detail) {
+        errorMessage = error.response.data.detail
+      }
+    } else if (error.message) {
+      errorMessage = error.message
+    }
+    syncMessage.value = { type: 'error', text: errorMessage }
+    alert(errorMessage)
   } finally {
     syncing.value = false
   }

@@ -1,17 +1,28 @@
 """
 数据库连接模块
+支持通过环境变量 DATABASE_URL 指定数据库路径（用于测试隔离）
 """
+import os
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 from app.config import settings, DATA_DIR
 
-# 确保数据目录存在
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+# 检查是否通过环境变量指定了数据库 URL（用于测试隔离）
+DATABASE_URL_ENV = os.environ.get("DATABASE_URL")
 
-# 创建数据库引擎
-DATABASE_PATH = DATA_DIR / "scholar.db"
-SQLALCHEMY_DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+if DATABASE_URL_ENV:
+    # 使用环境变量指定的数据库（测试模式）
+    SQLALCHEMY_DATABASE_URL = DATABASE_URL_ENV
+    # 确保测试数据库目录存在
+    if DATABASE_URL_ENV.startswith("sqlite:///"):
+        db_path = DATABASE_URL_ENV.replace("sqlite:///", "")
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+else:
+    # 使用默认的开发数据库
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DATABASE_PATH = DATA_DIR / "scholar.db"
+    SQLALCHEMY_DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,

@@ -3,6 +3,7 @@
 <div align="center">
 
 ![Scholar Agent](https://img.shields.io/badge/Scholar-Agent-indigo?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-2.0.0-brightgreen?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square&logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-green?style=flat-square&logo=fastapi)
 ![Vue](https://img.shields.io/badge/Vue-3.4+-brightgreen?style=flat-square&logo=vue.js)
@@ -24,7 +25,13 @@ Scholar Agent 是一个面向科研学者的文献管理系统，帮助您：
 - 🏷️ **评级标签** - 支持 CCF (A/B/C) 和 CORE (A*/A/B/C) 评级
 - 🔗 **引用追踪** - 追踪谁引用了您的论文
 - ⭐ **学者画像** - 识别引用者是否为大佬（IEEE Fellow、AAAI Fellow等）
-- 🔄 **数据同步** - 从 Google Scholar 同步数据（预留接口）
+- 🔄 **数据同步** - 从 Google Scholar / Semantic Scholar 同步数据
+
+### 🌟 v2.0.0 新特性
+
+- 🚀 **接入真实 Google Scholar 爬虫** - 通过 SerpApi 获取真实引用数据，支持论文搜索和引用同步
+- 🆓 **Semantic Scholar API 集成** - 免费学术API，无需付费即可获取学术数据
+- 🤖 **GLM-5 大模型驱动的 AI Agent** - 智能文献速读，一键生成论文摘要、关键词提取、深度分析
 
 ## ✨ 功能特性
 
@@ -299,6 +306,35 @@ async def extract_honors(url: str):
 详见 [PROGRESS.md](./PROGRESS.md)
 
 ## 📋 版本更新说明 (Changelog)
+
+### v2.0.0 (2026-03-22) - 真实API接入与AI智能体集成
+
+#### 🚀 重大更新
+- ✅ **Google Scholar 真实爬虫接入** - 通过 SerpApi 获取真实引用数据
+- ✅ **Semantic Scholar API 集成** - 免费学术API，无需付费即可使用
+- ✅ **GLM-5 大模型 AI Agent** - 智能文献速读功能，一键生成论文摘要和深度分析
+
+#### 新增功能
+- 🔧 AI 智能总结论文 API (`POST /api/ai/summarize-paper/{paper_id}`)
+- 🔧 AI 服务状态检查 API (`GET /api/ai/status`)
+- 🔧 论文列表页 AI 总结按钮，支持弹窗展示分析结果
+- 🔧 多层 JSON 提取策略，确保 LLM 响应解析稳定
+
+#### Bug 修复
+- 🐛 修复"同步数据不落地"问题 - 添加完整数据库持久化逻辑
+- 🐛 修复 422 Unprocessable Entity 错误 - 正确处理空参数请求
+- 🐛 修复测试数据污染开发数据库问题 - 使用独立测试数据库
+- 🐛 修复"幽灵异常"问题 - 诚实透传错误而非静默吞掉
+
+#### 技术改进
+- 📦 新增 `backend/app/services/llm_service.py` - LLM 服务模块
+- 📦 新增 `backend/app/routers/ai_agent.py` - AI Agent API 路由
+- 📦 新增 `backend/app/scraper/semantic_scholar.py` - Semantic Scholar 爬虫
+- 🔒 安全性：所有 API Key 从环境变量加载，无硬编码密钥
+
+详细修复记录见 [docs/debuglog.md](./docs/debuglog.md)
+
+---
 
 ### v1.0.0 (2026-03-21) - 基础架构搭建完成
 

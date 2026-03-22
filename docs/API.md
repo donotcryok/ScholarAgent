@@ -403,6 +403,67 @@
 
 ---
 
+## AI Agent API
+
+### AI 智能总结论文
+
+```
+POST /api/ai/summarize-paper/{paper_id}
+```
+
+使用 GLM-5 大模型智能分析论文，生成关键词、一句话总结和学术价值分析。
+
+#### 路径参数
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| paper_id | integer | 论文 ID |
+
+#### 响应示例
+
+```json
+{
+  "code": 200,
+  "message": "AI 分析完成",
+  "data": {
+    "paper_id": 1,
+    "paper_title": "Attention Is All You Need",
+    "keywords": ["Transformer", "自注意力机制", "神经网络", "自然语言处理"],
+    "one_line_summary": "提出了Transformer架构，完全基于注意力机制，无需循环神经网络。",
+    "detailed_analysis": "创新点在于自注意力机制，适用于大规模并行计算，在NLP任务中表现优异。"
+  }
+}
+```
+
+#### 错误响应
+
+| 状态码 | 说明 |
+|--------|------|
+| 404 | 论文不存在 |
+| 500 | AI 服务错误（如 API Key 未配置、额度不足等） |
+
+### 获取 AI 服务状态
+
+```
+GET /api/ai/status
+```
+
+#### 响应示例
+
+```json
+{
+  "code": 200,
+  "message": "AI 服务状态",
+  "data": {
+    "configured": true,
+    "model": "glm-5",
+    "message": "AI 服务已就绪"
+  }
+}
+```
+
+---
+
 ## HTTP 状态码
 
 | 状态码 | 说明 |

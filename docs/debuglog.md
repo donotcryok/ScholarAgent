@@ -418,3 +418,532 @@ curl http://localhost:8000/api/dashboard/stats
 4. 状态变量必须在方法调用前完成初始化
 5. **PyInstaller打包的exe不能作为Python解释器使用subprocess**
 6. **daemon线程需要主进程保持运行才能持续工作**
+
+---
+
+## 修复日期: 2026-03-21 (北京时间) - Phase 2 联调 Bug 修复
+
+### 问题1: 422 Unprocessable Entity 错误
+
+**现象**: 用户在前端"引用详情页"点击"同步数据"按钮时，前端弹出"同步失败"，后端报错 `POST /api/sync/scholar HTTP/1.1" 422 Unprocessable Entity`
+
+**根本原因**: 前后端数据契约不一致
+- 后端 `ScholarSyncRequest` 模型要求 `paper_title` 字段（必填）
+- 前端 `syncFromScholar()` 函数没有传递任何参数，直接调用 `api.post('/sync/scholar')`
+
+**修复方案**:
+
+1. **修改前端 API 封装** (`frontend/src/api/index.js`):
+```javascript
+// 修复前
+export const syncFromScholar = () => {
+  return api.post('/sync/scholar')
+}
+
+// 修复后
+export const syncFromScholar = (paperTitle, maxResults = 10) => {
+  return api.post('/sync/scholar', {
+    paper_title: paperTitle,
+    max_results: maxResults
+  })
+}
+```
+
+2. **修改前端视图组件** (`frontend/src/views/CitationsView.vue`):
+- 添加右上角紫色"同步数据"按钮
+- 实现同步功能，从当前论文数据中提取标题传递给 API
+- 添加友好的错误处理和状态提示
+
+### 问题2: 测试数据污染开发数据库
+
+**现象**: 用户的"论文库"列表中出现了自动化测试留下的垃圾数据（XSS 注入测试文本、超长字符等）
+
+**根本原因**: 自动化测试直接操作了开发数据库 `backend/data/scholar.db`
+
+**修复方案**:
+
+1. **创建数据清理脚本** (`backend/scripts/clean_dev_db.py`):
+- 支持扫描并删除垃圾数据（XSS、SQL注入、超长字符串等）
+- 支持完全重置数据库
+- 支持预览模式（dry-run）
+
+2. **修改测试配置** (`qa_automation/tests/conftest.py`):
+```python
+# 设置测试环境变量 - 使用独立的测试数据库
+test_db_path = PROJECT_ROOT / "qa_automation" / "test.db"
+env["DATABASE_URL"] = f"sqlite:///{test_db_path}"
+```
+
+3. **修改数据库模块** (`backend/app/database.py`):
+- 支持通过环境变量 `DATABASE_URL` 指定数据库路径
+- 测试时使用独立数据库，开发时使用默认数据库
+
+### 修改的文件列表
+
+| 文件 | 修改类型 | 说明 |
+|------|----------|------|
+| `frontend/src/api/index.js` | Bug修复 | 修复 `syncFromScholar` 函数，添加 `paperTitle` 参数 |
+| `frontend/src/views/CitationsView.vue` | 功能添加 | 添加"同步数据"按钮和同步功能 |
+| `backend/scripts/clean_dev_db.py` | 新增 | 数据库清理脚本 |
+| `backend/app/database.py` | 功能增强 | 支持环境变量指定数据库路径 |
+| `qa_automation/tests/conftest.py` | Bug修复 | 使用独立的测试数据库 |
+
+### 测试验证
+
+```bash
+# 1. 清理垃圾数据
+cd backend
+python scripts/clean_dev_db.py
+
+# 2. 运行自动化测试（使用独立数据库）
+cd qa_automation
+./run_tests.sh
+
+# 3. 验证开发数据库未被污染
+ls -la backend/data/scholar.db
+ls -la qa_automation/test.db  # 测试数据库
+```
+
+---
+
+## 修复日期: 2026-03-21 (北京时间) - 深度联调 Debug：查杀"幽灵异常"
+
+### 问题现象
+
+用户在前端点击"同步数据"按钮时，遇到"幽灵异常"：
+1. 前端同时弹出两个提示：底层是绿色的 `同步成功！获取到 0 条引用数据`，表层是黑色的 `同步失败，请稍后重试` 错误模态框
+2. 后端终端（FastAPI）和前端终端（Vite）**完全没有**打印任何 4xx 或 5xx 的错误日志
+
+### Root Cause 分析
+
+**根本原因：后端"过度容错"吞掉了第三方 API 错误**
+
+1. **后端问题** (`backend/app/scraper/google_scholar.py`):
+   - `get_citations_by_paper_title` 方法（第141-149行）捕获所有异常并返回空数组 `[]`
+   - `search_papers` 方法（第402-404行）同样捕获异常返回空数组
+   - 这导致后端返回 `code=200` 和空数据，前端误以为成功
+
+2. **前端问题**:
+   - `HomeView.vue` 第262行调用 `syncFromScholar()` 未传递 `paperTitle` 参数
+   - `App.vue` 第80行同样未传递参数
+   - 这导致 422 错误，但被后端 try-except 吞掉
+
+### 修复方案
+
+#### 1. 后端：让错误诚实地透传
+
+**修改 `backend/app/scraper/google_scholar.py`**:
+
+```python
+# 修复前：吞掉异常，返回空数组
+async def get_citations_by_paper_title(self, title: str, max_results: int = 10):
+    try:
+        # ... API 调用 ...
+    except SerpApiError as e:
+        logger.error(f"SerpApi error for '{title}': {e}")
+        return []  # ❌ 问题：吞掉错误
+    except Exception as e:
+        logger.error(f"Unexpected error: {e}")
+        return []  # ❌ 问题：吞掉错误
+
+# 修复后：让异常透传
+async def get_citations_by_paper_title(self, title: str, max_results: int = 10):
+    if not self.api_key:
+        error_msg = "SerpApi key not configured. Please set SERPAPI_KEY in .env file."
+        logger.error(error_msg)
+        raise SerpApiError(error_msg)  # ✅ 抛出异常
+    
+    # API 调用 - 不再捕获异常
+    data = await self._call_serpapi(params)
+    # ...
+```
+
+#### 2. 前端：正确传递参数并处理错误
+
+**修改 `frontend/src/views/HomeView.vue`**:
+
+```javascript
+// 修复前：未传递 paperTitle
+const syncData = async () => {
+  const result = await syncFromScholar()  // ❌ 缺少参数
+}
+
+// 修复后：提示用户输入论文标题
+const syncData = async () => {
+  const paperTitle = prompt('请输入要同步的论文标题：')
+  if (!paperTitle || !paperTitle.trim()) {
+    alert('请输入有效的论文标题')
+    return
+  }
+  const result = await syncFromScholar(paperTitle.trim())  // ✅ 传递参数
+}
+```
+
+### 修改的文件列表
+
+| 文件 | 修改类型 | 说明 |
+|------|----------|------|
+| `backend/app/scraper/google_scholar.py` | Bug修复 | 移除异常捕获，让错误透传 |
+| `frontend/src/views/HomeView.vue` | Bug修复 | 添加论文标题输入，正确传递参数 |
+| `frontend/src/App.vue` | Bug修复 | 同上 |
+
+### ⚠️ API 状态警告
+
+如果修复后仍然出现错误，可能是以下原因：
+
+1. **SerpApi 额度耗尽**：错误信息会显示 `"Account limits reached"`
+2. **SerpApi Key 无效**：错误信息会显示 `"Invalid API key"`
+3. **GLM-5 API 问题**：错误信息会显示具体的 GLM API 错误
+
+**解决方法**：检查 `backend/.env` 文件中的 `SERPAPI_KEY` 和 `GLM_API_KEY` 配置。
+
+---
+
+## 问题5: 环境变量未注入导致 API Key 无法读取
+
+### 问题现象
+
+用户已在 `backend/.env` 中填入真实 API Key，但程序运行时提示 "No API key configured"。
+
+### Root Cause 分析
+
+1. **终端环境隔离**：VSCode 终端可能未继承 `.env` 文件的环境变量
+2. **Pydantic Settings 加载顺序**：`config.py` 在 `main.py` 导入前就已读取环境变量，此时 `.env` 尚未加载
+
+### 解决方案
+
+#### 1. 强制加载 dotenv（在 main.py 最顶部）
+
+```python
+# backend/app/main.py
+# 🔧 强制加载 .env 环境变量（必须在所有其他引用之前）
+from dotenv import load_dotenv
+load_dotenv()
+
+from fastapi import FastAPI
+# ... 其他导入
+```
+
+#### 2. 日志审计（在爬虫 __init__ 中）
+
+```python
+# backend/app/scraper/google_scholar.py
+def __init__(self, timeout: int = 30, api_key: Optional[str] = None):
+    # ...
+    # 🔧 日志审计：显示 API Key 状态（前4位+后4位，中间打码）
+    if self.api_key and len(self.api_key) > 8:
+        masked_key = f"{self.api_key[:4]}****{self.api_key[-4:]}"
+        logger.info(f"✅ GoogleScholarScraper initialized (SerpApi mode, key={masked_key})")
+    else:
+        logger.error("❌ GoogleScholarScraper initialized WITHOUT API KEY - will raise error on use")
+```
+
+#### 3. 诚实型异常处理（sync.py）
+
+```python
+# backend/app/routers/sync.py
+# 🔧 诚实型错误处理：如果没有获取到数据，必须告诉用户原因
+if not citations:
+    # 情况1：两个 API 都未配置
+    if not settings.SEMANTIC_SCHOLAR_API_KEY and not settings.SERPAPI_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="❌ 未配置 API Key。请在 .env 文件中设置 SEMANTIC_SCHOLAR_API_KEY 或 SERPAPI_KEY。"
+        )
+    # 情况2：配置了但调用失败
+    if last_error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"❌ {last_error}"
+        )
+```
+
+### 修改的文件列表
+
+| 文件 | 修改类型 | 说明 |
+|------|----------|------|
+| `backend/app/main.py` | 环境修复 | 添加 `dotenv.load_dotenv()` 强制加载 |
+| `backend/app/scraper/google_scholar.py` | 日志审计 | 显示 API Key 状态（打码） |
+| `backend/app/scraper/homepage.py` | 日志审计 | 显示 GLM API Key 状态 |
+| `backend/app/scraper/semantic_scholar.py` | 日志审计 | 显示 Semantic Scholar Key 状态 |
+| `backend/app/routers/sync.py` | 异常处理 | 诚实型错误透传，不再静默失败 |
+
+### 验证方法
+
+启动后端后，观察终端日志：
+
+```
+✅ SemanticScholarScraper initialized (key=your****here)
+✅ HomepageCrawler initialized (GLM-5 mode, model=glm-5, key=sk-N****8Kyg)
+```
+
+如果看到 `❌ ... WITHOUT API KEY`，说明 `.env` 文件未正确加载或 Key 未配置。
+
+---
+
+## 问题6: "同步数据不落地" - 严重的虚假成功 Bug
+
+### 问题现象
+
+用户在前端触发"同步数据"后：
+1. UI 弹窗显示"同步成功！获取到 10 条引用数据"
+2. SerpApi 额度已正常扣除（说明 API 调用成功）
+3. **但界面下方的引用明细和统计卡片依然显示为 0**
+4. 数据库中没有任何新记录
+
+### Root Cause Analysis (RCA)
+
+**核心问题：`sync_from_scholar` 函数完全没有数据库写入逻辑！**
+
+```python
+# 修复前的代码（严重 Bug）
+@router.post("/scholar")
+async def sync_from_scholar(request, db: Session = Depends(get_db)):
+    # 从 API 获取数据
+    citations = await scraper.get_citations_by_paper_title(...)
+    
+    # ❌ 直接返回，完全没有 db.add() 和 db.commit()
+    return ApiResponse(
+        code=200,
+        message="success",
+        data={"citations": citations}  # 数据只存在于内存中！
+    )
+```
+
+**数据流断裂点**：
+1. API 返回数据 → 存入 `citations` 变量 ✅
+2. `citations` 变量 → 返回给前端 ✅
+3. `citations` 变量 → 写入数据库 ❌ **缺失！**
+4. 前端 `loadCitations()` → 从数据库读取 → 空结果 ❌
+
+### 修复方案
+
+#### 1. 后端：完整的数据持久化逻辑
+
+```python
+# backend/app/routers/sync.py
+
+# 导入数据库模型
+from app.models.models import Paper, Citation, Author, CitationAuthor
+
+@router.post("/scholar")
+async def sync_from_scholar(request, db: Session = Depends(get_db)):
+    # 第一步：查找对应的论文记录
+    paper = db.query(Paper).filter(Paper.title == request.paper_title).first()
+    if not paper:
+        raise HTTPException(status_code=404, detail="未找到论文")
+    
+    # 第二步：从 API 获取数据
+    citations = await scraper.get_citations_by_paper_title(...)
+    
+    # 第三步：数据持久化（关键！）
+    saved_count = 0
+    try:
+        for citation_data in citations:
+            # 检查是否已存在
+            existing = db.query(Citation).filter(
+                Citation.original_paper_id == paper.id,
+                Citation.citing_paper_title == citation_data['citing_paper_title']
+            ).first()
+            if existing:
+                continue
+            
+            # 创建 Citation 记录
+            new_citation = Citation(
+                original_paper_id=paper.id,
+                citing_paper_title=citation_data['citing_paper_title'],
+                citing_paper_venue=citation_data.get('citing_paper_venue', ''),
+                citing_year=citation_data.get('citing_year')
+            )
+            db.add(new_citation)
+            db.flush()  # 获取 ID
+            
+            # 处理作者...
+            saved_count += 1
+        
+        # 更新论文引用数
+        paper.citation_count = (paper.citation_count or 0) + saved_count
+        
+        # 提交事务
+        db.commit()
+        logger.info(f"[同步] ✅ 数据库提交成功！保存了 {saved_count} 条新引用")
+        
+    except Exception as e:
+        db.rollback()
+        logger.error(f"[同步] ❌ 数据库写入失败: {e}")
+        raise HTTPException(status_code=500, detail=f"数据库写入失败: {str(e)}")
+    
+    # 第四步：返回结果（包含实际保存数量）
+    return ApiResponse(
+        code=200,
+        message=f"同步成功！保存了 {saved_count} 条新引用",
+        data={
+            "paper_id": paper.id,
+            "citations_count": len(citations),
+            "db_saved": saved_count  # 关键：实际保存数量
+        }
+    )
+```
+
+#### 2. 前端：显示真实的保存结果
+
+```javascript
+// frontend/src/views/CitationsView.vue
+
+if (response.code === 200) {
+    const dbSaved = response.data?.db_saved ?? 0
+    
+    if (dbSaved > 0) {
+        syncResult.value = {
+            success: true,
+            message: `✅ 同步成功！保存了 ${dbSaved} 条新引用`
+        }
+    } else {
+        syncResult.value = {
+            success: true,
+            message: `ℹ️ 获取到数据，但无新增（可能已存在）`
+        }
+    }
+    
+    // 重新加载引用数据
+    await loadCitations()
+}
+```
+
+### 修改的文件列表
+
+| 文件 | 修改类型 | 说明 |
+|------|----------|------|
+| `backend/app/routers/sync.py` | **核心修复** | 添加完整的数据持久化逻辑 |
+| `frontend/src/views/CitationsView.vue` | 优化 | 显示实际保存数量 |
+
+### 验证方法
+
+1. 启动后端，观察终端日志：
+```
+[同步] 开始同步论文: xxx
+[同步] 找到论文: ID=1, 标题=xxx
+[同步] 使用 Semantic Scholar API (免费)
+[同步] 开始写入数据库，共 10 条引用...
+[同步] 写入引用 #1: ID=101, 标题=xxx
+[同步] 写入引用 #2: ID=102, 标题=xxx
+...
+[同步] ✅ 数据库提交成功！保存了 10 条新引用
+```
+
+2. 前端显示：`✅ 同步成功！保存了 10 条新引用`
+
+3. 引用列表自动刷新，显示新数据
+
+### 教训总结
+
+1. **永远不要相信"成功"**：只有数据真正入库才算成功
+2. **API 返回 ≠ 数据持久化**：这是两个完全独立的步骤
+3. **日志审计至关重要**：如果没有日志，这个 Bug 几乎无法定位
+4. **前端刷新必须在后端确认之后**：不能假设数据已落地
+
+---
+
+## 功能开发: AI 智能体论文总结 (GLM-5 接入)
+
+### 开发日期
+2026-03-22
+
+### 功能概述
+
+接入 GLM-5 大模型，实现论文智能总结功能：
+- 核心关键词提取
+- 一句话总结
+- 学术价值分析
+
+### 技术方案
+
+#### 1. OpenAI SDK 兼容调用
+
+GLM-5 提供 OpenAI SDK 兼容接口，使用 `AsyncOpenAI` 客户端：
+
+```python
+# backend/app/services/llm_service.py
+from openai import AsyncOpenAI
+
+client = AsyncOpenAI(
+    api_key=settings.GLM_API_KEY,
+    base_url=settings.GLM_BASE_URL,  # https://aihub.arcsysu.cn/v1/
+    timeout=60.0
+)
+
+response = await client.chat.completions.create(
+    model="glm-5",
+    messages=[
+        {"role": "system", "content": "你是一位专业的学术研究助手..."},
+        {"role": "user", "content": prompt}
+    ],
+    temperature=0.7,
+    max_tokens=500
+)
+```
+
+#### 2. JSON 防幻觉策略
+
+大模型可能返回带有 Markdown 标记的 JSON，需要多层容错提取：
+
+```python
+def _extract_json_from_response(self, content: str) -> Dict[str, Any]:
+    # 尝试直接解析
+    try:
+        return json.loads(content)
+    except JSONDecodeError:
+        pass
+    
+    # 尝试提取 ```json ... ``` 格式
+    json_pattern = r'```json\s*([\s\S]*?)\s*```'
+    match = re.search(json_pattern, content)
+    if match:
+        return json.loads(match.group(1))
+    
+    # 尝试提取 { ... } 格式
+    brace_pattern = r'\{[\s\S]*\}'
+    # ...
+```
+
+#### 3. 异常处理层级
+
+```
+LLMServiceError (基类)
+├── LLMKeyNotConfiguredError  # Key 未配置
+├── LLMResponseParseError     # JSON 解析失败
+└── 其他 API 错误 (AuthenticationError, RateLimitError, etc.)
+```
+
+### 新增文件
+
+| 文件 | 说明 |
+|------|------|
+| `backend/app/services/__init__.py` | 服务层模块初始化 |
+| `backend/app/services/llm_service.py` | LLM Agent 服务核心逻辑 |
+| `backend/app/routers/ai_agent.py` | AI Agent API 路由 |
+
+### 修改文件
+
+| 文件 | 修改内容 |
+|------|----------|
+| `backend/app/routers/__init__.py` | 导入 ai_agent_router |
+| `backend/app/main.py` | 注册 AI Agent 路由 |
+| `frontend/src/api/index.js` | 添加 aiSummarizePaper API |
+| `frontend/src/views/PapersView.vue` | 添加 AI 总结按钮和弹窗 |
+
+### 验证方法
+
+1. 启动后端，观察日志：
+```
+✅ LLMAgentService initialized (model=glm-5, key=sk-N****8Kyg)
+```
+
+2. 点击论文列表中的"✨ AI总结"按钮
+
+3. 等待几秒后弹出分析结果窗口
+
+1. **永远不要相信"成功"**：只有数据真正入库才算成功
+2. **API 返回 ≠ 数据持久化**：这是两个完全独立的步骤
+3. **日志审计至关重要**：如果没有日志，这个 Bug 几乎无法定位
+4. **前端刷新必须在后端确认之后**：不能假设数据已落地

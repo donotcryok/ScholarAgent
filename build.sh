@@ -135,12 +135,12 @@ cd ..
 
 # 创建发布目录
 print_info "正在创建发布包..."
-rm -rf release/ScholarAgent
-mkdir -p release/ScholarAgent
+rm -rf new_release/ScholarAgent
+mkdir -p new_release/ScholarAgent
 
 # 复制启动器
 if [ -f "launcher/dist/ScholarAgent" ]; then
-    cp launcher/dist/ScholarAgent release/ScholarAgent/ || {
+    cp launcher/dist/ScholarAgent new_release/ScholarAgent/ || {
         print_error "复制启动器失败"
         exit 1
     }
@@ -150,23 +150,23 @@ else
 fi
 
 # 复制文档
-cp -r docs release/ScholarAgent/ || {
+cp -r docs new_release/ScholarAgent/ || {
     print_warning "复制文档失败，继续..."
 }
-cp README.md release/ScholarAgent/ || {
+cp README.md new_release/ScholarAgent/ || {
     print_warning "复制README失败，继续..."
 }
 
 # 复制启动脚本
-cp start.sh release/ScholarAgent/ || {
+cp start.sh new_release/ScholarAgent/ || {
     print_warning "复制启动脚本失败，继续..."
 }
-chmod +x release/ScholarAgent/start.sh
+chmod +x new_release/ScholarAgent/start.sh
 
 # 打包为zip
 print_info "正在打包为zip..."
-cd release
-zip -r ScholarAgent-linux-x64.zip ScholarAgent || {
+cd new_release
+zip -r ScholarAgent-v2.0.0-linux-x64.zip ScholarAgent || {
     print_error "打包失败"
     exit 1
 }
@@ -175,5 +175,5 @@ cd ..
 echo ""
 echo "========================================"
 print_success "打包完成！"
-echo "  输出文件: release/ScholarAgent-linux-x64.zip"
+echo "  输出文件: new_release/ScholarAgent-v2.0.0-linux-x64.zip"
 echo "========================================"

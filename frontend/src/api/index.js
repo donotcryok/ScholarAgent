@@ -114,9 +114,14 @@ export const getBigShotAuthors = () => {
 
 /**
  * 从Google Scholar同步数据
+ * @param {string} paperTitle - 论文标题（必填）
+ * @param {number} maxResults - 最大结果数（可选，默认10）
  */
-export const syncFromScholar = () => {
-  return api.post('/sync/scholar')
+export const syncFromScholar = (paperTitle, maxResults = 10) => {
+  return api.post('/sync/scholar', {
+    paper_title: paperTitle,
+    max_results: maxResults
+  })
 }
 
 /**
@@ -125,6 +130,31 @@ export const syncFromScholar = () => {
  */
 export const syncFromHomepage = (url) => {
   return api.post('/sync/homepage', null, { params: { url } })
+}
+
+/**
+ * 获取同步状态
+ */
+export const getSyncStatus = () => {
+  return api.get('/sync/status')
+}
+
+// ==================== AI Agent API ====================
+
+/**
+ * AI 智能总结论文
+ * @param {number} paperId - 论文ID
+ * @returns {Promise} 包含 keywords, one_line_summary, detailed_analysis
+ */
+export const aiSummarizePaper = (paperId) => {
+  return api.post(`/ai/summarize-paper/${paperId}`)
+}
+
+/**
+ * 获取 AI 服务状态
+ */
+export const getAIStatus = () => {
+  return api.get('/ai/status')
 }
 
 export default api

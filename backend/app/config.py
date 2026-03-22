@@ -24,6 +24,19 @@ class Settings(BaseSettings):
     # API前缀
     API_PREFIX: str = "/api"
     
+    # ============== 外部 API 配置 ==============
+    # SerpApi (Google Scholar) - 付费，有免费额度
+    SERPAPI_KEY: str = ""
+    
+    # Semantic Scholar API - 免费，推荐使用
+    # 获取地址: https://www.semanticscholar.org/product/api#api-key-form
+    SEMANTIC_SCHOLAR_API_KEY: str = ""
+    
+    # GLM-5 大模型配置
+    GLM_API_KEY: str = ""
+    GLM_BASE_URL: str = "https://aihub.arcsysu.cn/v1/"
+    GLM_MODEL: str = "glm-5"
+    
     class Config:
         env_file = ".env"
         case_sensitive = True

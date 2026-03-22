@@ -1,6 +1,10 @@
 """
 FastAPI 应用主入口
 """
+# 🔧 强制加载 .env 环境变量（必须在所有其他引用之前）
+from dotenv import load_dotenv
+load_dotenv()
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
@@ -8,7 +12,7 @@ import sys
 
 from app.config import settings
 from app.database import init_db
-from app.routers import papers_router, citations_router, sync_router, dashboard_router
+from app.routers import papers_router, citations_router, sync_router, dashboard_router, ai_agent_router
 
 # 配置日志
 logger.remove()
@@ -49,6 +53,7 @@ app.include_router(papers_router, prefix=settings.API_PREFIX)
 app.include_router(citations_router, prefix=settings.API_PREFIX)
 app.include_router(sync_router, prefix=settings.API_PREFIX)
 app.include_router(dashboard_router, prefix=settings.API_PREFIX)
+app.include_router(ai_agent_router, prefix=settings.API_PREFIX)
 
 
 @app.on_event("startup")

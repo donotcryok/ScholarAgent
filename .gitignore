@@ -45,6 +45,7 @@ launcher/build/
 launcher/dist/
 release/
 release_new/
+new_release/
 
 # Database (keep template)
 *.db

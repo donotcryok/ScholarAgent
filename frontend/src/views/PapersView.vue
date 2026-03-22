@@ -157,13 +157,26 @@
               </div>
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium" @click.stop>
-              <button 
+              <!-- ✨ AI 总结按钮 -->
+              <button
+                @click="handleAISummarize(paper)"
+                :disabled="aiLoadingId === paper.id"
+                class="inline-flex items-center px-2 py-1 text-xs font-medium rounded text-white bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 disabled:opacity-50 disabled:cursor-not-allowed mr-2 transition-all duration-200 shadow-sm hover:shadow-md"
+              >
+                <svg v-if="aiLoadingId === paper.id" class="animate-spin -ml-0.5 mr-1 h-3 w-3 text-white" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span v-else class="mr-1">✨</span>
+                {{ aiLoadingId === paper.id ? 'AI分析中...' : 'AI总结' }}
+              </button>
+              <button
                 @click="viewCitations(paper.id)"
                 class="text-indigo-600 hover:text-indigo-900 mr-3"
               >
                 查看引用
               </button>
-              <button 
+              <button
                 @click="deletePaper(paper.id)"
                 class="text-red-600 hover:text-red-900"
               >
@@ -302,13 +315,99 @@
         </form>
       </div>
     </div>
+
+    <!-- ✨ AI 总结结果弹窗 -->
+    <div
+      v-if="showAIModal"
+      class="fixed inset-0 z-50 overflow-y-auto"
+      @click.self="closeAIModal"
+    >
+      <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
+        <!-- 背景遮罩 -->
+        <div class="fixed inset-0 transition-opacity bg-gray-500 bg-opacity-75" @click="closeAIModal"></div>
+        
+        <!-- 弹窗内容 -->
+        <div class="relative inline-block w-full max-w-lg p-6 my-8 overflow-hidden text-left align-middle transition-all transform bg-white shadow-xl rounded-2xl">
+          <!-- 关闭按钮 -->
+          <button
+            @click="closeAIModal"
+            class="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+          >
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+          
+          <!-- 错误状态 -->
+          <div v-if="aiError" class="text-center py-8">
+            <div class="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-red-100 mb-4">
+              <svg class="h-8 w-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+              </svg>
+            </div>
+            <h3 class="text-lg font-medium text-gray-900 mb-2">AI 分析失败</h3>
+            <p class="text-sm text-red-600 bg-red-50 p-3 rounded-lg">{{ aiError }}</p>
+          </div>
+          
+          <!-- 成功状态 -->
+          <div v-else-if="aiResult">
+            <!-- 标题 -->
+            <div class="flex items-center mb-4">
+              <div class="flex-shrink-0 w-10 h-10 bg-gradient-to-r from-purple-500 to-pink-500 rounded-lg flex items-center justify-center">
+                <span class="text-white text-lg">✨</span>
+              </div>
+              <div class="ml-3">
+                <h3 class="text-lg font-medium text-gray-900">AI 智能分析</h3>
+                <p class="text-sm text-gray-500">{{ aiResult.paperTitle?.substring(0, 40) }}...</p>
+              </div>
+            </div>
+            
+            <!-- 关键词 -->
+            <div class="mb-4">
+              <h4 class="text-sm font-medium text-gray-700 mb-2">🏷️ 核心关键词</h4>
+              <div class="flex flex-wrap gap-2">
+                <span
+                  v-for="(keyword, index) in aiResult.keywords"
+                  :key="index"
+                  class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-gradient-to-r from-blue-50 to-indigo-50 text-indigo-700 border border-indigo-200"
+                >
+                  {{ keyword }}
+                </span>
+                <span v-if="!aiResult.keywords?.length" class="text-sm text-gray-400">暂无关键词</span>
+              </div>
+            </div>
+            
+            <!-- 一句话总结 -->
+            <div class="mb-4">
+              <h4 class="text-sm font-medium text-gray-700 mb-2">📝 一句话总结</h4>
+              <p class="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg border border-gray-200">
+                {{ aiResult.oneLineSummary || '暂无总结' }}
+              </p>
+            </div>
+            
+            <!-- 详细分析 -->
+            <div class="mb-4">
+              <h4 class="text-sm font-medium text-gray-700 mb-2">🔍 学术价值分析</h4>
+              <p class="text-sm text-gray-600 bg-gradient-to-r from-purple-50 to-pink-50 p-3 rounded-lg border border-purple-200">
+                {{ aiResult.detailedAnalysis || '暂无分析' }}
+              </p>
+            </div>
+            
+            <!-- 底部提示 -->
+            <div class="text-center text-xs text-gray-400 mt-4 pt-4 border-t border-gray-100">
+              由 GLM-5 大模型提供支持 · 仅供参考
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getPapers, createPaper, deletePaper as deletePaperApi } from '../api'
+import { getPapers, createPaper, deletePaper as deletePaperApi, aiSummarizePaper } from '../api'
 
 const router = useRouter()
 
@@ -321,6 +420,12 @@ const searchQuery = ref('')
 const ccfFilter = ref('')
 const coreFilter = ref('')
 const showAddModal = ref(false)
+
+// AI 总结相关状态
+const aiLoadingId = ref(null)
+const showAIModal = ref(false)
+const aiResult = ref(null)
+const aiError = ref(null)
 
 const newPaper = ref({
   title: '',
@@ -434,6 +539,51 @@ const getCoreColor = (rank) => {
     'C': 'bg-gray-100 text-gray-800'
   }
   return colors[rank] || 'bg-gray-100 text-gray-800'
+}
+
+// AI 智能总结论文
+const handleAISummarize = async (paper) => {
+  aiLoadingId.value = paper.id
+  aiError.value = null
+  aiResult.value = null
+  
+  try {
+    console.log('[AI总结] 开始分析论文:', paper.title)
+    const response = await aiSummarizePaper(paper.id)
+    
+    if (response.code === 200 && response.data) {
+      aiResult.value = {
+        paperTitle: paper.title,
+        keywords: response.data.keywords || [],
+        oneLineSummary: response.data.one_line_summary || '',
+        detailedAnalysis: response.data.detailed_analysis || ''
+      }
+      showAIModal.value = true
+      console.log('[AI总结] 分析完成:', aiResult.value)
+    } else {
+      aiError.value = response.message || 'AI 分析失败'
+    }
+  } catch (error) {
+    console.error('[AI总结] 请求失败:', error)
+    // 提取错误信息
+    let errorMessage = 'AI 服务暂时不可用，请稍后重试'
+    if (error.response?.data?.detail) {
+      errorMessage = error.response.data.detail
+    } else if (error.message) {
+      errorMessage = error.message
+    }
+    aiError.value = errorMessage
+    showAIModal.value = true  // 显示错误弹窗
+  } finally {
+    aiLoadingId.value = null
+  }
+}
+
+// 关闭 AI 结果弹窗
+const closeAIModal = () => {
+  showAIModal.value = false
+  aiResult.value = null
+  aiError.value = null
 }
 
 onMounted(() => {

@@ -1,9 +1,9 @@
 <template>
   <div class="space-y-6">
     <!-- 返回按钮 -->
-    <div>
-      <router-link 
-        to="/papers" 
+    <div class="flex justify-between items-center">
+      <router-link
+        to="/papers"
         class="inline-flex items-center text-sm text-gray-500 hover:text-gray-700"
       >
         <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -11,6 +11,48 @@
         </svg>
         返回论文列表
       </router-link>
+      
+      <!-- 同步数据按钮 - 右上角紫色按钮 -->
+      <button
+        @click="handleSync"
+        :disabled="syncing"
+        class="inline-flex items-center px-4 py-2 bg-purple-600 text-white text-sm font-medium rounded-md hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+      >
+        <svg v-if="syncing" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <svg v-else class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+        </svg>
+        {{ syncing ? '同步中...' : '同步数据' }}
+      </button>
+    </div>
+
+    <!-- 同步结果提示 -->
+    <div v-if="syncResult" class="rounded-md p-4" :class="syncResult.success ? 'bg-green-50' : 'bg-red-50'">
+      <div class="flex">
+        <div class="flex-shrink-0">
+          <svg v-if="syncResult.success" class="h-5 w-5 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <svg v-else class="h-5 w-5 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="ml-3">
+          <p :class="syncResult.success ? 'text-green-800' : 'text-red-800'" class="text-sm font-medium">
+            {{ syncResult.message }}
+          </p>
+        </div>
+        <div class="ml-auto pl-3">
+          <button @click="syncResult = null" class="text-gray-400 hover:text-gray-500">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- 加载中 -->
@@ -191,11 +233,13 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { getPaperCitations } from '../api'
+import { getPaperCitations, syncFromScholar } from '../api'
 
 const route = useRoute()
 const loading = ref(true)
 const citationData = ref(null)
+const syncing = ref(false)
+const syncResult = ref(null)
 
 // 加载引用数据
 const loadCitations = async () => {
@@ -211,6 +255,91 @@ const loadCitations = async () => {
     console.error('Failed to load citations:', error)
   } finally {
     loading.value = false
+  }
+}
+
+// 同步数据 - 从 Google Scholar 获取引用
+const handleSync = async () => {
+  // 检查是否有论文数据
+  if (!citationData.value || !citationData.value.paper) {
+    syncResult.value = {
+      success: false,
+      message: '无法获取论文信息，请刷新页面重试'
+    }
+    return
+  }
+  
+  const paperTitle = citationData.value.paper.title
+  if (!paperTitle) {
+    syncResult.value = {
+      success: false,
+      message: '论文标题为空，无法同步'
+    }
+    return
+  }
+  
+  syncing.value = true
+  syncResult.value = null
+  
+  try {
+    console.log('[同步] 开始同步论文:', paperTitle)
+    const response = await syncFromScholar(paperTitle)
+    
+    if (response.code === 200) {
+      const citationsCount = response.data?.citations_count || 0
+      const dbSaved = response.data?.db_saved ?? citationsCount
+      const apiUsed = response.data?.api_used || 'API'
+      
+      // 根据实际保存数量显示不同消息
+      if (dbSaved > 0) {
+        syncResult.value = {
+          success: true,
+          message: `✅ 同步成功！保存了 ${dbSaved} 条新引用 (via ${apiUsed})`
+        }
+      } else if (citationsCount > 0) {
+        syncResult.value = {
+          success: true,
+          message: `ℹ️ 获取到 ${citationsCount} 条数据，但无新增（可能已存在）`
+        }
+      } else {
+        syncResult.value = {
+          success: true,
+          message: `ℹ️ 同步完成，未找到引用数据`
+        }
+      }
+      
+      // 重新加载引用数据
+      console.log('[同步] 刷新引用列表...')
+      await loadCitations()
+      console.log('[同步] 引用列表刷新完成')
+    } else {
+      syncResult.value = {
+        success: false,
+        message: response.message || '同步失败，请稍后重试'
+      }
+    }
+  } catch (error) {
+    console.error('[同步] 同步失败:', error)
+    // 更友好的错误信息
+    let errorMessage = '同步失败，请稍后重试'
+    if (error.response) {
+      // 服务器返回了错误响应
+      if (error.response.status === 422) {
+        errorMessage = '请求参数错误 (422)，请联系开发者修复'
+      } else if (error.response.status === 500) {
+        errorMessage = '服务器内部错误，请检查 API Key 配置'
+      } else if (error.response.data?.detail) {
+        errorMessage = error.response.data.detail
+      }
+    } else if (error.message) {
+      errorMessage = error.message
+    }
+    syncResult.value = {
+      success: false,
+      message: errorMessage
+    }
+  } finally {
+    syncing.value = false
   }
 }
 
