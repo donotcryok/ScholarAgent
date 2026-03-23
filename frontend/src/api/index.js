@@ -377,12 +377,82 @@ export const getSyncStatus = () => {
 // ==================== AI Agent API ====================
 
 /**
- * AI 智能总结论文
+ * AI 智能总结论文（非流式版本）
  * @param {number} paperId - 论文ID
+ * @param {AbortSignal} signal - 可选的 AbortSignal 用于取消请求
  * @returns {Promise} 包含 keywords, one_line_summary, detailed_analysis
  */
-export const aiSummarizePaper = (paperId) => {
-  return api.post(`/ai/summarize-paper/${paperId}`)
+export const aiSummarizePaper = (paperId, signal = null) => {
+  const config = signal ? { signal } : {}
+  return api.post(`/ai/summarize-paper/${paperId}`, {}, config)
+}
+
+/**
+ * AI 智能总结论文（流式版本 SSE）
+ * 🌊 实时输出分析结果，消灭"读条假死"
+ *
+ * @param {number} paperId - 论文ID
+ * @param {Function} onChunk - 收到数据块的回调 (content: string) => void
+ * @param {Function} onDone - 完成的回调 (fullContent: string) => void
+ * @param {Function} onError - 错误回调 (error: string) => void
+ * @param {AbortSignal} signal - 用于取消请求
+ * @returns {Function} 取消函数
+ */
+export const aiSummarizePaperStream = (paperId, { onChunk, onDone, onError }, signal = null) => {
+  const url = `/api/ai/summarize-paper/${paperId}/stream`
+  
+  // 使用 fetch API 处理 SSE
+  const controller = new AbortController()
+  const combinedSignal = signal
+    ? combineSignals(signal, controller.signal)
+    : controller.signal
+  
+  fetch(url, { signal: combinedSignal })
+    .then(response => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      
+      const readChunk = () => {
+        reader.read().then(({ done, value }) => {
+          if (done) {
+            if (buffer.trim()) {
+              processSSELine(buffer, onChunk, onDone, onError)
+            }
+            return
+          }
+          
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+          
+          for (const line of lines) {
+            if (line.trim()) {
+              processSSELine(line, onChunk, onDone, onError)
+            }
+          }
+          
+          readChunk()
+        }).catch(err => {
+          if (err.name !== 'AbortError') {
+            onError?.(err.message)
+          }
+        })
+      }
+      
+      readChunk()
+    })
+    .catch(err => {
+      if (err.name !== 'AbortError') {
+        onError?.(err.message)
+      }
+    })
+  
+  return () => controller.abort()
 }
 
 /**
@@ -459,13 +529,85 @@ export const resetDatabase = () => {
 // ==================== AI Chat API ====================
 
 /**
- * AI 多轮对话
+ * AI 多轮对话（非流式版本）
  * @param {number} paperId - 论文ID
  * @param {string} message - 用户消息
  * @param {Array} history - 消息历史 [{ role: 'user'|'assistant', content: '...' }]
+ * @param {AbortSignal} signal - 可选的 AbortSignal 用于取消请求
  */
-export const aiChat = (paperId, message, history = []) => {
-  return api.post(`/ai/chat/${paperId}`, { message, history })
+export const aiChat = (paperId, message, history = [], signal = null) => {
+  const config = signal ? { signal } : {}
+  return api.post(`/ai/chat/${paperId}`, { message, history }, config)
+}
+
+/**
+ * AI 多轮对话（流式版本 SSE）
+ * 🌊 打字机体验，实时输出回复
+ * 🛡️ 支持安全中断
+ *
+ * @param {number} paperId - 论文ID
+ * @param {string} message - 用户消息
+ * @param {Object} callbacks - 回调函数
+ * @param {Function} callbacks.onChunk - 收到数据块的回调 (content: string) => void
+ * @param {Function} callbacks.onDone - 完成的回调 (fullContent: string) => void
+ * @param {Function} callbacks.onError - 错误回调 (error: string) => void
+ * @param {AbortSignal} signal - 用于取消请求
+ * @returns {Function} 取消函数
+ */
+export const aiChatStream = (paperId, message, { onChunk, onDone, onError }, signal = null) => {
+  const url = `/api/ai/chat/${paperId}/stream?message=${encodeURIComponent(message)}`
+  
+  const controller = new AbortController()
+  const combinedSignal = signal
+    ? combineSignals(signal, controller.signal)
+    : controller.signal
+  
+  fetch(url, { signal: combinedSignal })
+    .then(response => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      
+      const readChunk = () => {
+        reader.read().then(({ done, value }) => {
+          if (done) {
+            if (buffer.trim()) {
+              processSSELine(buffer, onChunk, onDone, onError)
+            }
+            return
+          }
+          
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+          
+          for (const line of lines) {
+            if (line.trim()) {
+              processSSELine(line, onChunk, onDone, onError)
+            }
+          }
+          
+          readChunk()
+        }).catch(err => {
+          if (err.name !== 'AbortError') {
+            onError?.(err.message)
+          }
+        })
+      }
+      
+      readChunk()
+    })
+    .catch(err => {
+      if (err.name !== 'AbortError') {
+        onError?.(err.message)
+      }
+    })
+  
+  return () => controller.abort()
 }
 
 /**
@@ -483,6 +625,62 @@ export const getChatHistory = (paperId, limit = 20) => {
  */
 export const clearChatHistory = (paperId) => {
   return api.delete(`/ai/chat/${paperId}/history`)
+}
+
+// ==================== SSE 辅助函数 ====================
+
+/**
+ * 处理 SSE 数据行
+ */
+function processSSELine(line, onChunk, onDone, onError) {
+  if (!line.startsWith('data: ')) return
+  
+  const dataStr = line.slice(6).trim()
+  if (!dataStr) return
+  
+  try {
+    const data = JSON.parse(dataStr)
+    
+    if (data.error) {
+      onError?.(data.error)
+      return
+    }
+    
+    if (data.cancelled) {
+      onError?.('用户取消了操作')
+      return
+    }
+    
+    if (data.content) {
+      onChunk?.(data.content)
+    }
+    
+    if (data.done && data.full_content !== undefined) {
+      onDone?.(data.full_content)
+    }
+  } catch (e) {
+    console.warn('SSE parse error:', e, dataStr)
+  }
+}
+
+/**
+ * 合并多个 AbortSignal
+ */
+function combineSignals(...signals) {
+  const controller = new AbortController()
+  
+  for (const signal of signals) {
+    if (!signal) continue
+    
+    if (signal.aborted) {
+      controller.abort()
+      break
+    }
+    
+    signal.addEventListener('abort', () => controller.abort())
+  }
+  
+  return controller.signal
 }
 
 // ==================== 学者相关 API ====================

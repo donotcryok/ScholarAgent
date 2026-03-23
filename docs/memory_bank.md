@@ -2,8 +2,8 @@
 
 > **文档性质**：永久性架构认知文档
 > **目标读者**：未来的 AI Agent（你自己）
-> **最后更新**：2026-03-23
-> **版本**：v5.0.1
+> **最后更新**：2026-03-24
+> **版本**：v6.0.0
 
 ---
 
@@ -509,11 +509,11 @@ if status_code in (429, 403):
 | 模块 | 状态 | 备注 |
 |------|------|------|
 | 论文添加流程 | ✅ 稳定 | 核心业务流已固化 |
-| LLM 解析 | ✅ 稳定 | 防弹代码已实现 |
+| LLM 解析 | ✅ 稳定 | 无状态设计 + 流式输出 |
 | CCF 评级 | ✅ 稳定 | 本地字典 + 模糊匹配 |
 | 引用同步 | ✅ 稳定 | 后台异步任务 |
 | PDF 上传 | ✅ 稳定 | 支持批量上传 |
-| AI 对话 | ✅ 稳定 | 后台保活机制 |
+| AI 对话 | ✅ 稳定 | 流式输出 + 安全中断 |
 | 物理删除 | ✅ 稳定 | PDF + 数据库级联删除 |
 
 ### 待办事项 (To-Do)
@@ -526,6 +526,129 @@ if status_code in (429, 403):
 [ ] 稳定性：添加更多单元测试
 [ ] 文档：API 文档完善
 ```
+
+---
+
+## 7. 🌊 v6.0.0 架构重构记录 (2026-03-24)
+
+### 7.1 核心痛点与解决方案
+
+| 痛点 | 解决方案 | 关键文件 |
+|------|----------|----------|
+| 大模型解析假死 | SSE 流式响应 | `llm_service.py`, `ai_agent.py` |
+| 并发记忆串扰 | 无状态设计 | `llm_service.py` |
+| 取消后写脏数据 | AbortController + CancelledError | `ChatView.vue`, `ai_agent.py` |
+
+### 7.2 无状态设计原则
+
+```python
+# ❌ 错误：实例状态会导致并发串扰
+class LLMAgentService:
+    def __init__(self):
+        self.chat_history = []  # 危险！多用户共享
+
+# ✅ 正确：所有状态通过参数传递
+async def chat_about_paper(
+    paper_title: str,
+    user_message: str,
+    chat_history: List[Dict],  # 从外部传入
+    check_cancelled: Callable  # 取消检测回调
+) -> str:
+    ...
+```
+
+### 7.3 流式响应架构
+
+```
+用户点击对话
+    ↓
+前端创建 AbortController
+    ↓
+fetch() 发起 SSE 请求
+    ↓
+后端 StreamingResponse 返回
+    ↓
+LLM stream=True 生成
+    ↓
+async for chunk in stream:
+    yield f"data: {json.dumps({'content': chunk})}\n\n"
+    ↓
+前端 onChunk 回调追加内容
+    ↓
+打字机效果实时显示
+    ↓
+用户点击停止 → abort()
+    ↓
+后端捕获 CancelledError
+    ↓
+db.rollback() 事务回滚
+    ↓
+不保存残缺数据
+```
+
+### 7.4 安全中断机制
+
+**前端 (ChatView.vue)**:
+```javascript
+// 创建 AbortController
+const abortController = new AbortController()
+
+// 传递 signal 给 fetch
+fetch(url, { signal: abortController.signal })
+
+// 用户点击停止
+const cancelGeneration = () => {
+  abortController.abort()
+  // 清理 UI 状态
+}
+```
+
+**后端 (ai_agent.py)**:
+```python
+async def chat_stream_endpoint(request: Request, ...):
+    def check_cancelled():
+        return asyncio.current_task().cancelled()
+    
+    try:
+        async for chunk in chat_stream(..., check_cancelled=check_cancelled):
+            yield chunk
+    except asyncio.CancelledError:
+        logger.warning("客户端已断开，事务已回滚")
+        db.rollback()
+```
+
+### 7.5 JSON 紧箍咒 Prompt
+
+```python
+prompt = """
+**🚨 最高优先级指令**：
+你是一个无情的机器。只能输出一个合法的纯 JSON 对象。
+- 不要输出任何 Markdown 标记（例如 ```json）
+- 不要包含任何问候、解释或思维过程
+- 必须直接以 { 开头，以 } 结尾！
+"""
+```
+
+### 7.6 性能压榨参数
+
+```python
+response = await client.chat.completions.create(
+    model=model,
+    messages=messages,
+    temperature=0.1,  # 降低随机性，提高确定性
+    max_tokens=800,   # 压减 token 数，加速响应
+    stream=True       # 流式输出
+)
+```
+
+### 7.7 关键文件变更
+
+| 文件 | 变更内容 |
+|------|----------|
+| `backend/app/services/llm_service.py` | 无状态重构 + 流式函数 |
+| `backend/app/routers/ai_agent.py` | SSE 端点 + 取消检测 |
+| `frontend/src/api/index.js` | 流式 API + AbortController |
+| `frontend/src/views/ChatView.vue` | 打字机效果 + 停止按钮 |
 
 ---
 

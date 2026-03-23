@@ -116,18 +116,35 @@
           </div>
         </div>
 
-        <!-- AI 正在输入 -->
+        <!-- AI 正在输入（流式） -->
         <div v-if="sending" class="flex justify-start">
-          <div class="bg-white border border-gray-200 rounded-lg px-4 py-3">
-            <div class="flex items-center space-x-2">
-              <div class="w-6 h-6 bg-indigo-100 rounded-full flex items-center justify-center">
+          <div class="bg-white border border-gray-200 rounded-lg px-4 py-3 max-w-[80%]">
+            <div class="flex items-center mb-2">
+              <div class="w-6 h-6 bg-indigo-100 rounded-full flex items-center justify-center mr-2">
                 <span class="text-xs">🤖</span>
               </div>
-              <div class="flex space-x-1">
-                <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0ms"></div>
-                <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 150ms"></div>
-                <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 300ms"></div>
-              </div>
+              <span class="text-xs text-gray-500 font-medium">AI 助手</span>
+              <!-- 🛑 取消按钮 -->
+              <button
+                @click="cancelGeneration"
+                class="ml-3 px-2 py-1 text-xs bg-red-100 text-red-600 rounded hover:bg-red-200 transition-colors flex items-center"
+              >
+                <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"></path>
+                </svg>
+                停止生成
+              </button>
+            </div>
+            <!-- 流式内容（打字机效果） -->
+            <div v-if="streamingContent" class="text-sm whitespace-pre-wrap break-words">
+              {{ streamingContent }}<span class="animate-pulse">▌</span>
+            </div>
+            <!-- 等待开始 -->
+            <div v-else class="flex space-x-1">
+              <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0ms"></div>
+              <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 150ms"></div>
+              <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 300ms"></div>
             </div>
           </div>
         </div>
@@ -161,7 +178,7 @@
           </button>
         </div>
         <p class="mt-2 text-xs text-gray-400 text-center">
-          按 Enter 发送，Shift + Enter 换行
+          按 Enter 发送，Shift + Enter 换行 | 支持流式输出，可随时停止
         </p>
       </div>
     </template>
@@ -169,9 +186,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, watch } from 'vue'
+import { ref, onMounted, nextTick, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { getPaper, aiChat, getChatHistory, clearChatHistory } from '../api'
+import { getPaper, aiChatStream, getChatHistory, clearChatHistory } from '../api'
 
 const route = useRoute()
 const loading = ref(true)
@@ -180,6 +197,10 @@ const messages = ref([])
 const inputMessage = ref('')
 const sending = ref(false)
 const messagesContainer = ref(null)
+const streamingContent = ref('')
+
+// 🛑 AbortController 用于取消请求
+let abortController = null
 
 // 建议问题
 const suggestions = [
@@ -219,7 +240,7 @@ const loadChatHistory = async () => {
   }
 }
 
-// 发送消息
+// 发送消息（流式版本）
 const sendMessage = async (message = null) => {
   const text = message || inputMessage.value.trim()
   if (!text || sending.value) return
@@ -239,6 +260,11 @@ const sendMessage = async (message = null) => {
 
   // 发送请求
   sending.value = true
+  streamingContent.value = ''
+  
+  // 🛑 创建 AbortController
+  abortController = new AbortController()
+  
   try {
     // 构建历史消息（不包含当前消息）
     const history = messages.value.slice(0, -1).map(msg => ({
@@ -246,23 +272,45 @@ const sendMessage = async (message = null) => {
       content: msg.content
     }))
 
-    const response = await aiChat(route.params.id, text, history)
+    // 🌊 使用流式 API
+    const cancel = aiChatStream(
+      route.params.id,
+      text,
+      {
+        onChunk: (content) => {
+          // 打字机效果：追加内容
+          streamingContent.value += content
+          // 滚动到底部
+          nextTick(() => scrollToBottom())
+        },
+        onDone: (fullContent) => {
+          // 流式完成，添加到消息列表
+          messages.value.push({
+            role: 'assistant',
+            content: fullContent,
+            created_at: new Date().toISOString()
+          })
+          streamingContent.value = ''
+          sending.value = false
+          nextTick(() => scrollToBottom())
+        },
+        onError: (error) => {
+          console.error('Chat stream error:', error)
+          messages.value.push({
+            role: 'assistant',
+            content: `抱歉，发生了错误：${error}`,
+            created_at: new Date().toISOString()
+          })
+          streamingContent.value = ''
+          sending.value = false
+        }
+      },
+      abortController.signal
+    )
     
-    if (response.code === 200 && response.data?.reply) {
-      // 添加 AI 回复
-      messages.value.push({
-        role: 'assistant',
-        content: response.data.reply,
-        created_at: new Date().toISOString()
-      })
-    } else {
-      // 显示错误消息
-      messages.value.push({
-        role: 'assistant',
-        content: '抱歉，我遇到了一些问题，请稍后重试。',
-        created_at: new Date().toISOString()
-      })
-    }
+    // 保存取消函数
+    abortController.cancel = cancel
+    
   } catch (error) {
     console.error('Chat error:', error)
     messages.value.push({
@@ -270,10 +318,31 @@ const sendMessage = async (message = null) => {
       content: `抱歉，发生了错误：${error.response?.data?.detail || error.message}`,
       created_at: new Date().toISOString()
     })
-  } finally {
     sending.value = false
-    await nextTick()
-    scrollToBottom()
+    streamingContent.value = ''
+  }
+}
+
+// 🛑 取消生成
+const cancelGeneration = () => {
+  if (abortController) {
+    abortController.abort()
+    abortController = null
+    
+    // 如果有部分内容，保存它
+    if (streamingContent.value.trim()) {
+      messages.value.push({
+        role: 'assistant',
+        content: streamingContent.value + '\n\n[已取消]',
+        created_at: new Date().toISOString()
+      })
+    }
+    
+    streamingContent.value = ''
+    sending.value = false
+    
+    // 显示提示
+    console.log('✅ 已安全取消生成')
   }
 }
 
@@ -302,6 +371,13 @@ const formatTime = (dateStr) => {
   const date = new Date(dateStr)
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
+
+// 组件卸载时清理
+onUnmounted(() => {
+  if (abortController) {
+    abortController.abort()
+  }
+})
 
 onMounted(async () => {
   await loadPaper()
