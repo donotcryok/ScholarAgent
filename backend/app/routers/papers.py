@@ -1,19 +1,46 @@
 """
 论文相关API路由
+v3.0.0: 支持论文元数据自动解析
 """
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+import json
+import os
+import tempfile
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, File, UploadFile, Form
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
+from pydantic import BaseModel
+from loguru import logger
 
 from app.database import get_db
-from app.models.models import Paper, Author, PaperAuthorLink
+from app.models.models import Paper, Author, PaperAuthorLink, Tag
 from app.schemas.schemas import (
-    PaperCreate, PaperUpdate, PaperResponse, 
+    PaperCreate, PaperUpdate, PaperResponse,
     PaperListResponse, ApiResponse, AuthorResponse
 )
+from app.services.paper_parser_service import parse_paper_from_title
 
 router = APIRouter(prefix="/papers", tags=["papers"])
+
+
+# ==================== 新增的请求模型 ====================
+
+class PaperAutoCreate(BaseModel):
+    """自动解析创建论文请求"""
+    title: str  # 只需要标题
+    auto_parse: bool = True  # 是否自动解析
+
+
+class PaperParseRequest(BaseModel):
+    """论文解析请求"""
+    title: str
+
+
+class PaperParseResponse(BaseModel):
+    """论文解析响应"""
+    success: bool
+    message: str
+    data: dict
 
 
 @router.get("", response_model=ApiResponse)
@@ -24,11 +51,12 @@ async def get_papers(
     ccf_rank: Optional[str] = Query(None, description="CCF评级筛选"),
     core_rank: Optional[str] = Query(None, description="CORE评级筛选"),
     year: Optional[int] = Query(None, description="年份筛选"),
+    author_id: Optional[int] = Query(None, description="作者ID筛选"),
     db: Session = Depends(get_db)
 ):
     """
     获取论文列表
-    支持分页、搜索、筛选
+    支持分页、搜索、筛选、按作者筛选
     """
     query = db.query(Paper)
     
@@ -48,6 +76,13 @@ async def get_papers(
         query = query.filter(Paper.core_rank == core_rank.upper())
     if year:
         query = query.filter(Paper.year == year)
+    
+    # 按作者筛选
+    if author_id:
+        # 通过 PaperAuthorLink 关联表筛选
+        query = query.join(
+            PaperAuthorLink, Paper.id == PaperAuthorLink.paper_id
+        ).filter(PaperAuthorLink.author_id == author_id)
     
     # 排序（按年份降序，引用数降序）
     query = query.order_by(Paper.year.desc(), Paper.citation_count.desc())
@@ -107,6 +142,50 @@ async def get_papers(
     )
 
 
+@router.get("/author-stats", response_model=ApiResponse)
+async def get_author_stats(db: Session = Depends(get_db)):
+    """
+    获取作者统计信息
+    返回每个作者的论文数量，用于侧边栏导航
+    注意：此路由必须在 /{paper_id} 之前定义，否则会被误匹配
+    """
+    try:
+        from sqlalchemy import func
+        
+        # 查询每个作者的论文数量
+        author_stats = db.query(
+            Author.id,
+            Author.name,
+            Author.is_big_shot,
+            func.count(PaperAuthorLink.paper_id).label('paper_count')
+        ).join(
+            PaperAuthorLink, Author.id == PaperAuthorLink.author_id
+        ).group_by(
+            Author.id, Author.name, Author.is_big_shot
+        ).order_by(
+            func.count(PaperAuthorLink.paper_id).desc()
+        ).all()
+        
+        # 转换为字典列表
+        result = []
+        for stat in author_stats:
+            result.append({
+                "id": stat.id,
+                "name": stat.name,
+                "is_big_shot": stat.is_big_shot,
+                "paper_count": stat.paper_count
+            })
+        
+        return ApiResponse(
+            code=200,
+            message="获取作者统计成功",
+            data={"authors": result}
+        )
+    except Exception as e:
+        logger.error(f"获取作者统计失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/{paper_id}", response_model=ApiResponse)
 async def get_paper(paper_id: int, db: Session = Depends(get_db)):
     """
@@ -158,7 +237,7 @@ async def get_paper(paper_id: int, db: Session = Depends(get_db)):
 @router.post("", response_model=ApiResponse)
 async def create_paper(paper_data: PaperCreate, db: Session = Depends(get_db)):
     """
-    创建新论文
+    创建新论文（传统方式）
     """
     # 创建论文
     paper = Paper(
@@ -191,6 +270,157 @@ async def create_paper(paper_data: PaperCreate, db: Session = Depends(get_db)):
         code=201,
         message="Paper created successfully",
         data={"id": paper.id}
+    )
+
+
+@router.post("/auto-parse", response_model=ApiResponse)
+async def create_paper_auto(
+    paper_data: PaperAutoCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
+    """
+    自动解析创建论文（v4.2 更新）
+    只需输入论文标题，系统自动获取并补全元数据
+    
+    v4.2 新增：
+    - 创建成功后自动触发后台引用同步任务
+    - 集成 DOI 直连元数据提取
+    - CCF/CORE 本地字典校验
+    """
+    logger.info(f"[Papers] 自动解析论文: {paper_data.title[:50]}")
+    
+    # 调用解析服务
+    result = await parse_paper_from_title(paper_data.title, db)
+    
+    if not result.get("success"):
+        return ApiResponse(
+            code=400,
+            message=result.get("message", "论文解析失败"),
+            data=result.get("data")
+        )
+    
+    metadata = result.get("data", {})
+    
+    # 规范化作者列表 - 转换对象数组为字符串数组
+    raw_authors = metadata.get("authors", [])
+    normalized_authors = []
+    if raw_authors and isinstance(raw_authors, list):
+        for author_item in raw_authors:
+            if isinstance(author_item, dict):
+                name = author_item.get("name", "")
+                if name:
+                    normalized_authors.append(name)
+            elif isinstance(author_item, str) and author_item:
+                normalized_authors.append(author_item)
+    
+    # 创建论文
+    paper = Paper(
+        title=metadata.get("title") or paper_data.title,
+        year=metadata.get("year"),
+        venue=metadata.get("venue"),
+        ccf_rank=metadata.get("ccf_rank"),
+        core_rank=metadata.get("core_rank"),
+        abstract=metadata.get("abstract"),
+        doi=metadata.get("doi"),
+        citation_count=metadata.get("citation_count", 0),
+        authors_list=json.dumps(normalized_authors, ensure_ascii=False) if normalized_authors else None,
+        research_fields=json.dumps(metadata.get("research_fields", []), ensure_ascii=False) if metadata.get("research_fields") else None,
+        auto_rank_confidence=metadata.get("confidence"),
+        source_url=metadata.get("url"),
+    )
+    db.add(paper)
+    db.commit()
+    db.refresh(paper)
+    
+    # 处理作者 - 使用已规范化的作者列表
+    if normalized_authors:
+        for idx, author_name in enumerate(normalized_authors[:20]):  # 最多20个作者
+            if not author_name or not isinstance(author_name, str):
+                continue
+            
+            # 查找或创建作者
+            author = db.query(Author).filter(Author.name == author_name).first()
+            if not author:
+                author = Author(name=author_name)
+                db.add(author)
+                db.commit()
+                db.refresh(author)
+            
+            # 创建关联
+            link = PaperAuthorLink(
+                paper_id=paper.id,
+                author_id=author.id,
+                author_order=idx + 1
+            )
+            db.add(link)
+        db.commit()
+    
+    logger.info(f"[Papers] 论文创建成功: ID={paper.id}, 标题={paper.title[:30]}")
+    
+    # v4.2: 触发后台引用同步任务
+    from app.services.citation_sync_service import sync_citations_background
+    from app.config import settings
+    
+    db_url = settings.DATABASE_URL
+    background_tasks.add_task(sync_citations_background, paper.id, db_url)
+    logger.info(f"[Papers] 已触发后台引用同步任务: paper_id={paper.id}")
+    
+    return ApiResponse(
+        code=201,
+        message="论文自动解析并创建成功，引用数据正在后台同步中...",
+        data={
+            "id": paper.id,
+            "title": paper.title,
+            "year": paper.year,
+            "venue": paper.venue,
+            "ccf_rank": paper.ccf_rank,
+            "core_rank": paper.core_rank,
+            "authors": normalized_authors,  # 修复：使用正确的变量名
+            "research_fields": metadata.get("research_fields", []),
+            "confidence": metadata.get("confidence"),
+            "source": metadata.get("source")
+        }
+    )
+
+
+@router.post("/parse", response_model=ApiResponse)
+async def parse_paper_only(paper_data: PaperParseRequest, db: Session = Depends(get_db)):
+    """
+    仅解析论文元数据，不创建记录
+    用于预览解析结果
+    """
+    logger.info(f"[Papers] 预览解析论文: {paper_data.title[:50]}")
+    
+    result = await parse_paper_from_title(paper_data.title, db)
+    
+    return ApiResponse(
+        code=200 if result.get("success") else 400,
+        message=result.get("message", "解析完成"),
+        data=result.get("data")
+    )
+
+
+@router.post("/search-candidates", response_model=ApiResponse)
+async def search_paper_candidates(
+    paper_data: PaperParseRequest,
+    db: Session = Depends(get_db),
+    max_results: int = 5
+):
+    """
+    搜索论文候选列表
+    返回多个匹配结果供用户确认
+    支持标题、DOI、arXiv ID、URL 等多种输入格式
+    """
+    logger.info(f"[Papers] 搜索候选: {paper_data.title[:50]}")
+    
+    from app.services.paper_parser_service import search_paper_candidates
+    result = await search_paper_candidates(paper_data.title, db, max_results)
+    
+    return ApiResponse(
+        code=200 if result.get("success") else 400,
+        message=result.get("message", "搜索完成"),
+        data=result.get("data")
     )
 
 
@@ -238,4 +468,380 @@ async def delete_paper(paper_id: int, db: Session = Depends(get_db)):
         code=200,
         message="Paper deleted successfully",
         data=None
+    )
+
+
+@router.post("/clean-garbage", response_model=ApiResponse)
+async def clean_garbage_data(db: Session = Depends(get_db)):
+    """
+    清理测试/垃圾数据
+    删除标题为空、标题过短或明显测试数据的论文
+    """
+    try:
+        from app.models.models import Citation, Author, PaperAuthorLink, CitationAuthor
+        
+        deleted_count = 0
+        
+        # 查找垃圾论文
+        papers = db.query(Paper).all()
+        garbage_ids = []
+        
+        for paper in papers:
+            is_garbage = False
+            title = paper.title or ""
+            
+            # 判断是否为垃圾数据
+            if not title or len(title.strip()) < 5:
+                is_garbage = True
+            elif title.lower() in ['test', '测试', 'test paper', 'xxx', 'demo']:
+                is_garbage = True
+            elif title.startswith('测试') or title.startswith('test'):
+                is_garbage = True
+            
+            if is_garbage:
+                garbage_ids.append(paper.id)
+        
+        # 删除关联数据和论文
+        for paper_id in garbage_ids:
+            # 删除引用作者关联
+            db.query(CitationAuthor).filter(
+                CitationAuthor.citation_id.in_(
+                    db.query(Citation.id).filter(Citation.paper_id == paper_id)
+                )
+            ).delete(synchronize_session=False)
+            
+            # 删除引用
+            db.query(Citation).filter(Citation.paper_id == paper_id).delete()
+            
+            # 删除论文作者关联
+            db.query(PaperAuthorLink).filter(PaperAuthorLink.paper_id == paper_id).delete()
+            
+            # 删除论文
+            db.query(Paper).filter(Paper.id == paper_id).delete()
+            
+            deleted_count += 1
+        
+        db.commit()
+        
+        logger.info(f"清理了 {deleted_count} 条垃圾数据")
+        
+        return ApiResponse(
+            code=200,
+            message=f"成功清理 {deleted_count} 条垃圾数据",
+            data={"deleted_count": deleted_count}
+        )
+    except Exception as e:
+        logger.error(f"清理垃圾数据失败: {e}")
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/reset-database", response_model=ApiResponse)
+async def reset_database(db: Session = Depends(get_db)):
+    """
+    重置数据库 - 删除所有数据
+    ⚠️ 危险操作，仅供开发/测试使用
+    """
+    try:
+        from app.models.models import Citation, Author, PaperAuthorLink, CitationAuthor, Tag, Category, Scholar, ChatHistory
+        
+        # 按依赖顺序删除所有数据
+        db.query(CitationAuthor).delete()
+        db.query(ChatHistory).delete()
+        db.query(Tag).delete()
+        db.query(Category).delete()
+        db.query(PaperAuthorLink).delete()
+        db.query(Citation).delete()
+        db.query(Scholar).delete()
+        db.query(Author).delete()
+        db.query(Paper).delete()
+        
+        db.commit()
+        
+        logger.warning("数据库已重置，所有数据已删除")
+        
+        return ApiResponse(
+            code=200,
+            message="数据库已重置，所有数据已删除",
+            data={"reset": True}
+        )
+    except Exception as e:
+        logger.error(f"重置数据库失败: {e}")
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== PDF 上传与解析 ====================
+
+@router.post("/upload", response_model=ApiResponse)
+async def upload_pdf(
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
+    """
+    上传 PDF 文件并解析元数据
+    支持 single file 和批量上传
+    """
+    from fastapi import UploadFile, File
+    from app.services.pdf_parser_service import parse_pdf_upload
+    
+    # 获取 GLM API 配置
+    from app.routers.settings import get_setting_value
+    glm_api_key = get_setting_value(db, "GLM_API_KEY")
+    glm_base_url = get_setting_value(db, "GLM_BASE_URL") or "https://aihub.arcsysu.cn/v1"
+    
+    if not glm_api_key:
+        raise HTTPException(status_code=400, detail="GLM API Key 未配置，请在设置中配置")
+    
+    # 这里需要从 request 中获取文件
+    # 由于 FastAPI 的限制，我们需要重新定义这个端点
+    return ApiResponse(
+        code=200,
+        message="请使用 /upload-files 端点上传文件",
+        data=None
+    )
+
+
+@router.post("/upload-files", response_model=ApiResponse)
+async def upload_pdf_files(
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db)
+):
+    """
+    上传 PDF 文件并解析元数据
+    支持批量上传
+    
+    【容错机制】
+    1. 文件类型校验 - 非 PDF 返回 400 错误
+    2. LLM 解析失败 - 返回默认元数据，允许用户手动修改
+    3. 数据库错误 - 回滚事务，不影响其他文件
+    """
+    from app.services.pdf_parser_service import parse_pdf_upload
+    from app.routers.settings import get_setting_value
+    
+    # 前置检查：文件列表不能为空
+    if not files or len(files) == 0:
+        return ApiResponse(
+            code=400,
+            message="未选择任何文件",
+            data={"results": [], "errors": [{"filename": "", "message": "请选择至少一个 PDF 文件"}]}
+        )
+    
+    # 获取 GLM API 配置
+    glm_api_key = get_setting_value(db, "GLM_API_KEY")
+    glm_base_url = get_setting_value(db, "GLM_BASE_URL") or "https://aihub.arcsysu.cn/v1"
+    
+    # 如果没有配置 API Key，仍然允许上传，但使用基础解析
+    use_llm = bool(glm_api_key)
+    if not use_llm:
+        logger.warning("[PDF上传] GLM API Key 未配置，将使用基础解析模式")
+    
+    results = []
+    errors = []
+    
+    for file in files:
+        # 文件名校验
+        if not file.filename:
+            errors.append({
+                "filename": "未知文件",
+                "message": "文件名无效"
+            })
+            continue
+        
+        # 文件类型校验
+        if not file.filename.lower().endswith('.pdf'):
+            errors.append({
+                "filename": file.filename,
+                "message": "不是 PDF 文件，请上传 .pdf 格式文件"
+            })
+            continue
+        
+        # 文件大小校验（限制 50MB）
+        try:
+            content = await file.read()
+            if len(content) == 0:
+                errors.append({
+                    "filename": file.filename,
+                    "message": "文件内容为空"
+                })
+                continue
+            if len(content) > 50 * 1024 * 1024:  # 50MB
+                errors.append({
+                    "filename": file.filename,
+                    "message": "文件过大，请上传小于 50MB 的 PDF"
+                })
+                continue
+        except Exception as e:
+            errors.append({
+                "filename": file.filename,
+                "message": f"读取文件失败: {str(e)}"
+            })
+            continue
+        
+        try:
+            # 解析 PDF（带容错）
+            parse_result = await parse_pdf_upload(
+                content,
+                file.filename,
+                glm_api_key=glm_api_key if use_llm else None,
+                glm_base_url=glm_base_url
+            )
+            
+            # 提取元数据（即使解析失败也有默认值）
+            metadata = parse_result.get("metadata", {})
+            
+            # 清洗评级字段（防止 "未识别" 等无效值）
+            ccf_rank = metadata.get("ccf_rank")
+            core_rank = metadata.get("core_rank")
+            
+            # 验证评级值是否有效
+            valid_ccf = ['A', 'B', 'C']
+            valid_core = ['A*', 'A', 'B', 'C']
+            
+            if ccf_rank not in valid_ccf:
+                ccf_rank = None
+            if core_rank not in valid_core:
+                core_rank = None
+            
+            # 创建论文记录
+            paper = Paper(
+                title=metadata.get("title") or file.filename.replace('.pdf', '').replace('_', ' '),
+                year=metadata.get("year"),
+                venue=metadata.get("venue"),
+                abstract=metadata.get("abstract"),
+                ccf_rank=ccf_rank,
+                core_rank=core_rank,
+                doi=metadata.get("doi"),
+                citation_count=0
+            )
+            db.add(paper)
+            db.flush()  # 获取 paper.id
+            
+            # 处理作者
+            authors_data = metadata.get("authors", [])
+            if authors_data:
+                for idx, author_info in enumerate(authors_data):
+                    try:
+                        if isinstance(author_info, dict):
+                            author_name = author_info.get("name", "")
+                            is_first = author_info.get("is_first_author", False)
+                            is_corresponding = author_info.get("is_corresponding_author", False)
+                        else:
+                            author_name = str(author_info)
+                            is_first = (idx == 0)
+                            is_corresponding = (idx == len(authors_data) - 1)
+                        
+                        if not author_name or not author_name.strip():
+                            continue
+                        
+                        # 查找或创建作者
+                        author = db.query(Author).filter(Author.name == author_name.strip()).first()
+                        if not author:
+                            author = Author(name=author_name.strip())
+                            db.add(author)
+                            db.flush()
+                        
+                        # 创建关联
+                        link = PaperAuthorLink(
+                            paper_id=paper.id,
+                            author_id=author.id,
+                            author_order=idx + 1,
+                            is_first_author=is_first,
+                            is_corresponding_author=is_corresponding
+                        )
+                        db.add(link)
+                    except Exception as author_error:
+                        logger.warning(f"[PDF上传] 处理作者失败: {author_error}")
+                        continue
+            
+            db.commit()
+            
+            results.append({
+                "filename": file.filename,
+                "success": True,
+                "paper_id": paper.id,
+                "title": paper.title,
+                "metadata": metadata,
+                "parse_mode": "llm" if use_llm else "basic"
+            })
+            
+            logger.info(f"[PDF上传] 成功解析并创建论文: {paper.title}")
+            
+        except Exception as e:
+            logger.error(f"[PDF上传] 处理文件失败 {file.filename}: {e}")
+            # 回滚当前文件的事务
+            db.rollback()
+            
+            # 返回友好的错误信息，而不是让整个请求失败
+            errors.append({
+                "filename": file.filename,
+                "message": f"解析失败: {str(e)[:100]}，请检查 PDF 格式是否正确"
+            })
+    
+    success_count = len(results)
+    total_count = len(files)
+    
+    return ApiResponse(
+        code=200,
+        message=f"成功导入 {success_count}/{total_count} 篇论文" + (f"，{len(errors)} 个文件处理失败" if errors else ""),
+        data={
+            "total": total_count,
+            "success_count": success_count,
+            "error_count": len(errors),
+            "results": results,
+            "errors": errors
+        }
+    )
+
+
+@router.post("/upload-preview", response_model=ApiResponse)
+async def preview_pdf_upload(
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db)
+):
+    """
+    预览 PDF 解析结果（不保存到数据库）
+    """
+    from app.services.pdf_parser_service import parse_pdf_upload
+    from app.routers.settings import get_setting_value
+    
+    # 获取 GLM API 配置
+    glm_api_key = get_setting_value(db, "GLM_API_KEY")
+    glm_base_url = get_setting_value(db, "GLM_BASE_URL") or "https://aihub.arcsysu.cn/v1"
+    
+    if not glm_api_key:
+        raise HTTPException(status_code=400, detail="GLM API Key 未配置")
+    
+    results = []
+    
+    for file in files:
+        if not file.filename.lower().endswith('.pdf'):
+            continue
+        
+        try:
+            content = await file.read()
+            parse_result = await parse_pdf_upload(
+                content,
+                file.filename,
+                glm_api_key=glm_api_key,
+                glm_base_url=glm_base_url
+            )
+            
+            results.append({
+                "filename": file.filename,
+                "success": parse_result.get("success", False),
+                "metadata": parse_result.get("metadata", {}),
+                "text_preview": parse_result.get("text_preview", "")[:200]
+            })
+        except Exception as e:
+            results.append({
+                "filename": file.filename,
+                "success": False,
+                "error": str(e)
+            })
+    
+    return ApiResponse(
+        code=200,
+        message="预览完成",
+        data={"results": results}
     )

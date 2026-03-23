@@ -42,15 +42,40 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         Author, CitationAuthor.author_id == Author.id
     ).filter(Author.is_big_shot == True).scalar() or 0
     
-    # 最近引用趋势（Mock数据）
-    recent_citations = [
-        {"date": "2024-01", "count": 45},
-        {"date": "2024-02", "count": 62},
-        {"date": "2024-03", "count": 78},
-        {"date": "2024-04", "count": 55},
-        {"date": "2024-05", "count": 89},
-        {"date": "2024-06", "count": 102}
-    ]
+    # 最近引用趋势 - 从数据库实时计算
+    from datetime import datetime, timedelta
+    from sqlalchemy import extract, and_
+    
+    recent_citations = []
+    try:
+        # 获取最近6个月的引用趋势
+        today = datetime.now()
+        for i in range(5, -1, -1):
+            month_date = today - timedelta(days=i * 30)
+            year = month_date.year
+            month = month_date.month
+            
+            # 统计该月的引用数量
+            month_start = datetime(year, month, 1)
+            if month == 12:
+                month_end = datetime(year + 1, 1, 1)
+            else:
+                month_end = datetime(year, month + 1, 1)
+            
+            count = db.query(func.count(Citation.id)).filter(
+                and_(
+                    Citation.created_at >= month_start,
+                    Citation.created_at < month_end
+                )
+            ).scalar() or 0
+            
+            recent_citations.append({
+                "date": f"{year}-{month:02d}",
+                "count": count
+            })
+    except Exception as e:
+        # 如果计算失败，返回空数据
+        recent_citations = []
     
     return ApiResponse(
         code=200,

@@ -18,19 +18,40 @@
 
           <!-- 导航链接 -->
           <nav class="hidden md:flex space-x-8">
-            <router-link 
-              to="/" 
+            <router-link
+              to="/"
               class="text-gray-600 hover:text-indigo-600 px-3 py-2 text-sm font-medium transition-colors"
               :class="{ 'text-indigo-600': $route.path === '/' }"
             >
-              仪表盘
+              🏠 首页
             </router-link>
-            <router-link 
-              to="/papers" 
+            <router-link
+              to="/dashboard"
+              class="text-gray-600 hover:text-indigo-600 px-3 py-2 text-sm font-medium transition-colors"
+              :class="{ 'text-indigo-600': $route.path === '/dashboard' }"
+            >
+              📊 数据看板
+            </router-link>
+            <router-link
+              to="/papers"
               class="text-gray-600 hover:text-indigo-600 px-3 py-2 text-sm font-medium transition-colors"
               :class="{ 'text-indigo-600': $route.path === '/papers' }"
             >
-              论文库
+              📚 论文库
+            </router-link>
+            <router-link
+              to="/scholars"
+              class="text-gray-600 hover:text-indigo-600 px-3 py-2 text-sm font-medium transition-colors"
+              :class="{ 'text-indigo-600': $route.path === '/scholars' }"
+            >
+              👥 学者
+            </router-link>
+            <router-link
+              to="/settings"
+              class="text-gray-600 hover:text-indigo-600 px-3 py-2 text-sm font-medium transition-colors"
+              :class="{ 'text-indigo-600': $route.path === '/settings' }"
+            >
+              ⚙️ 设置
             </router-link>
           </nav>
 

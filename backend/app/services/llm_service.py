@@ -305,5 +305,106 @@ class LLMAgentService:
             raise LLMServiceError(f"AI 分析过程中发生未知错误: {str(e)}")
 
 
+    async def chat_about_paper(
+        self,
+        paper_title: str,
+        paper_venue: Optional[str] = None,
+        paper_year: Optional[int] = None,
+        paper_abstract: Optional[str] = None,
+        user_message: str = "",
+        chat_history: Optional[List[Dict[str, str]]] = None
+    ) -> str:
+        """
+        与 AI 进行论文相关的多轮对话
+        
+        Args:
+            paper_title: 论文标题
+            paper_venue: 发表场所
+            paper_year: 发表年份
+            paper_abstract: 摘要
+            user_message: 用户当前消息
+            chat_history: 历史对话记录 [{"role": "user/assistant", "content": "..."}]
+            
+        Returns:
+            AI 的回复文本
+            
+        Raises:
+            LLMKeyNotConfiguredError: API Key 未配置
+            LLMServiceError: API 调用失败
+        """
+        logger.info(f"[AI对话] 开始对话: 论文={paper_title[:30]}..., 消息={user_message[:30]}...")
+        
+        # 构建系统提示词
+        system_prompt = f"""你是一位资深的学术研究助手，正在与用户讨论一篇学术论文。
+
+论文信息：
+- 标题: {paper_title}
+{f"- 发表场所: {paper_venue}" if paper_venue else ""}
+{f"- 发表年份: {paper_year}" if paper_year else ""}
+{f"- 摘要: {paper_abstract[:800]}..." if paper_abstract else ""}
+
+你的职责：
+1. 回答用户关于这篇论文的任何问题
+2. 解释论文中的技术概念和方法
+3. 分析论文的创新点和局限性
+4. 提供相关的研究建议
+5. 用通俗易懂的语言解释复杂概念
+
+回答要求：
+- 回答要准确、专业，但也要通俗易懂
+- 如果问题超出论文范围，可以适当扩展相关知识
+- 如果不确定，请诚实说明
+- 回答使用中文，格式清晰"""
+
+        # 构建消息列表
+        messages = [{"role": "system", "content": system_prompt}]
+        
+        # 添加历史对话
+        if chat_history:
+            for msg in chat_history[-10:]:  # 最多保留最近10轮对话
+                messages.append({
+                    "role": msg.get("role", "user"),
+                    "content": msg.get("content", "")
+                })
+        
+        # 添加当前用户消息
+        messages.append({"role": "user", "content": user_message})
+        
+        try:
+            logger.debug(f"[AI对话] 调用 GLM-5 API, 消息数={len(messages)}")
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0.7,
+                max_tokens=1000
+            )
+            
+            # 提取响应内容
+            content = response.choices[0].message.content
+            logger.info(f"[AI对话] ✅ 回复完成, 长度={len(content)}")
+            
+            return content
+            
+        except AuthenticationError as e:
+            logger.error(f"[AI对话] ❌ API Key 认证失败: {e}")
+            raise LLMServiceError(f"GLM API Key 认证失败，请检查 Key 是否正确: {str(e)}")
+        
+        except RateLimitError as e:
+            logger.error(f"[AI对话] ❌ API 限流: {e}")
+            raise LLMServiceError(f"GLM API 请求过于频繁或额度不足: {str(e)}")
+        
+        except APIConnectionError as e:
+            logger.error(f"[AI对话] ❌ API 连接失败: {e}")
+            raise LLMServiceError(f"无法连接到 GLM API 服务器: {str(e)}")
+        
+        except APIError as e:
+            logger.error(f"[AI对话] ❌ API 错误: {e}")
+            raise LLMServiceError(f"GLM API 调用失败: {str(e)}")
+        
+        except Exception as e:
+            logger.error(f"[AI对话] ❌ 未知错误: {e}")
+            raise LLMServiceError(f"AI 对话过程中发生未知错误: {str(e)}")
+
+
 # 创建全局服务实例
 llm_service = LLMAgentService()

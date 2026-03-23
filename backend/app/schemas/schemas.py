@@ -4,7 +4,59 @@ Pydantic 数据模型定义
 """
 from datetime import datetime
 from typing import List, Optional, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def normalize_rank_value(value: Optional[Any]) -> Optional[str]:
+    """
+    规范化评级字段值
+    将 "未识别"、"Unknown"、空字符串等转换为 None
+    支持任意类型输入，安全转换
+    """
+    if value is None:
+        return None
+    
+    # 处理非字符串类型
+    if not isinstance(value, str):
+        try:
+            value = str(value)
+        except:
+            return None
+    
+    # 去除前后空格
+    value = value.strip()
+    
+    # 无效值列表（扩展版）
+    invalid_values = [
+        '', '未识别', 'unknown', 'Unknown', 'UNKNOWN',
+        'N/A', 'n/a', 'null', 'None', 'none', '-',
+        'undefined', 'Undefined', 'UNDEFINED',
+        'nan', 'NaN', 'NAN',
+        '未确定', '待定', '无', '无评级',
+        'Not Rated', 'not rated', 'NOT RATED',
+        'TBD', 'tbd'
+    ]
+    
+    if value in invalid_values:
+        return None
+    
+    # 检查是否包含"未识别"等关键词
+    invalid_keywords = ['未识别', 'unknown', 'unidentified', '待定', 'tbd']
+    for keyword in invalid_keywords:
+        if keyword.lower() in value.lower():
+            return None
+    
+    # CCF 有效值
+    ccf_valid = ['A', 'B', 'C']
+    # CORE 有效值
+    core_valid = ['A*', 'A', 'B', 'C']
+    
+    # 如果是有效值，直接返回
+    if value in ccf_valid + core_valid:
+        return value
+    
+    # 其他所有情况返回 None
+    return None
 
 
 # ==================== 作者相关 ====================
@@ -36,11 +88,23 @@ class PaperBase(BaseModel):
     core_rank: Optional[str] = Field(None, description="CORE评级: A*/A/B/C")
     abstract: Optional[str] = Field(None, description="摘要")
     doi: Optional[str] = Field(None, description="DOI")
+    
+    @field_validator('ccf_rank', 'core_rank', mode='before')
+    @classmethod
+    def validate_rank(cls, v):
+        """验证并规范化评级字段"""
+        return normalize_rank_value(v)
 
 
 class PaperCreate(PaperBase):
     """创建论文请求模型"""
     author_ids: Optional[List[int]] = Field(default=[], description="作者ID列表")
+    
+    @field_validator('ccf_rank', 'core_rank', mode='before')
+    @classmethod
+    def validate_rank(cls, v):
+        """验证并规范化评级字段"""
+        return normalize_rank_value(v)
 
 
 class PaperUpdate(BaseModel):
@@ -53,6 +117,12 @@ class PaperUpdate(BaseModel):
     citation_count: Optional[int] = Field(None, description="引用次数")
     abstract: Optional[str] = Field(None, description="摘要")
     doi: Optional[str] = Field(None, description="DOI")
+    
+    @field_validator('ccf_rank', 'core_rank', mode='before')
+    @classmethod
+    def validate_rank(cls, v):
+        """验证并规范化评级字段"""
+        return normalize_rank_value(v)
 
 
 class PaperResponse(PaperBase):

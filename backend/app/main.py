@@ -12,7 +12,7 @@ import sys
 
 from app.config import settings
 from app.database import init_db
-from app.routers import papers_router, citations_router, sync_router, dashboard_router, ai_agent_router
+from app.routers import papers_router, citations_router, sync_router, dashboard_router, ai_agent_router, settings_router, scholars_router, categories_router, export_router
 
 # 配置日志
 logger.remove()
@@ -54,6 +54,10 @@ app.include_router(citations_router, prefix=settings.API_PREFIX)
 app.include_router(sync_router, prefix=settings.API_PREFIX)
 app.include_router(dashboard_router, prefix=settings.API_PREFIX)
 app.include_router(ai_agent_router, prefix=settings.API_PREFIX)
+app.include_router(settings_router)  # 设置路由已包含 /api 前缀
+app.include_router(scholars_router, prefix=settings.API_PREFIX)
+app.include_router(categories_router, prefix=settings.API_PREFIX)
+app.include_router(export_router, prefix=settings.API_PREFIX)
 
 
 @app.on_event("startup")

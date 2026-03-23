@@ -185,6 +185,43 @@ class SemanticScholarScraper:
         # 返回第一个结果
         return papers[0]
     
+    async def get_paper_by_id(self, paper_id: str) -> Optional[Dict[str, Any]]:
+        """
+        根据 Semantic Scholar Paper ID 获取论文详情
+        
+        Args:
+            paper_id: Semantic Scholar Paper ID (40位十六进制字符串)
+            
+        Returns:
+            论文信息或 None
+        """
+        logger.info(f"Getting paper by ID: {paper_id}")
+        
+        params = {
+            "fields": "paperId,title,year,venue,authors,publicationDate,citationCount,abstract,externalIds,url"
+        }
+        
+        try:
+            data = await self._call_api(f"paper/{paper_id}", params)
+            
+            return {
+                "paper_id": data.get("paperId"),
+                "title": data.get("title", ""),
+                "year": data.get("year"),
+                "venue": data.get("venue", ""),
+                "citation_count": data.get("citationCount", 0),
+                "abstract": data.get("abstract"),
+                "authors": [
+                    {"name": author.get("name", "")}
+                    for author in data.get("authors", [])
+                ],
+                "externalIds": data.get("externalIds", {}),
+                "url": data.get("url"),
+            }
+        except Exception as e:
+            logger.error(f"Failed to get paper by ID {paper_id}: {e}")
+            return None
+    
     async def get_citations_by_paper_title(self, title: str, max_results: int = 20) -> List[Dict[str, Any]]:
         """
         根据论文标题获取引用信息

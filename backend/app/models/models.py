@@ -1,11 +1,36 @@
 """
 SQLAlchemy 数据模型定义
-包含: Paper, Citation, Author, PaperAuthorLink, CitationAuthor
+包含: Paper, Citation, Author, PaperAuthorLink, CitationAuthor, SystemSettings, Tag, Category, Scholar
 """
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Table
 from sqlalchemy.orm import relationship
 from app.database import Base
+
+
+# 论文-标签多对多关联表
+paper_tags = Table(
+    'paper_tags',
+    Base.metadata,
+    Column('paper_id', Integer, ForeignKey('papers.id', ondelete='CASCADE'), primary_key=True),
+    Column('tag_id', Integer, ForeignKey('tags.id', ondelete='CASCADE'), primary_key=True)
+)
+
+# 论文-分类多对多关联表
+paper_categories = Table(
+    'paper_categories',
+    Base.metadata,
+    Column('paper_id', Integer, ForeignKey('papers.id', ondelete='CASCADE'), primary_key=True),
+    Column('category_id', Integer, ForeignKey('categories.id', ondelete='CASCADE'), primary_key=True)
+)
+
+# 学者-标签多对多关联表
+scholar_tags = Table(
+    'scholar_tags',
+    Base.metadata,
+    Column('scholar_id', Integer, ForeignKey('scholars.id', ondelete='CASCADE'), primary_key=True),
+    Column('tag_id', Integer, ForeignKey('tags.id', ondelete='CASCADE'), primary_key=True)
+)
 
 
 class Paper(Base):
@@ -21,12 +46,20 @@ class Paper(Base):
     citation_count = Column(Integer, default=0, comment="总引用次数")
     abstract = Column(Text, nullable=True, comment="摘要")
     doi = Column(String(100), nullable=True, comment="DOI")
+    # v3.0.0 新增字段
+    authors_list = Column(Text, nullable=True, comment="作者列表，JSON格式")
+    research_fields = Column(Text, nullable=True, comment="研究领域标签，JSON格式")
+    auto_rank_confidence = Column(Integer, nullable=True, comment="自动评级置信度 0-100")
+    source_url = Column(String(500), nullable=True, comment="论文来源URL")
     created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
     
     # 关系
     authors = relationship("PaperAuthorLink", back_populates="paper", cascade="all, delete-orphan")
     citations = relationship("Citation", back_populates="original_paper", cascade="all, delete-orphan")
+    chat_history = relationship("ChatHistory", back_populates="paper", cascade="all, delete-orphan")
+    tags = relationship("Tag", secondary=paper_tags, backref="papers")
+    categories = relationship("Category", secondary=paper_categories, backref="papers")
     
     def __repr__(self):
         return f"<Paper(id={self.id}, title='{self.title[:30]}...', year={self.year})>"
@@ -80,6 +113,8 @@ class PaperAuthorLink(Base):
     paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
     author_id = Column(Integer, ForeignKey("authors.id", ondelete="CASCADE"), nullable=False)
     author_order = Column(Integer, default=1, comment="作者顺序，1为第一作者")
+    is_first_author = Column(Boolean, default=False, comment="是否为第一作者")
+    is_corresponding_author = Column(Boolean, default=False, comment="是否为通讯作者")
     
     # 关系
     paper = relationship("Paper", back_populates="authors")
@@ -104,3 +139,91 @@ class CitationAuthor(Base):
     
     def __repr__(self):
         return f"<CitationAuthor(citation_id={self.citation_id}, author_id={self.author_id})>"
+
+
+class SystemSettings(Base):
+    """系统设置表 - 存储用户可配置的API密钥等设置"""
+    __tablename__ = "system_settings"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    setting_key = Column(String(100), unique=True, nullable=False, comment="设置键名")
+    setting_value = Column(Text, nullable=True, comment="设置值")
+    description = Column(String(255), nullable=True, comment="设置描述")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
+    
+    def __repr__(self):
+        return f"<SystemSettings(key='{self.setting_key}', value='***')>"
+
+
+class Tag(Base):
+    """标签表 - 用于论文和学者的多维分类"""
+    __tablename__ = "tags"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String(50), unique=True, nullable=False, comment="标签名称")
+    color = Column(String(20), nullable=True, default="#6366f1", comment="标签颜色")
+    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    
+    def __repr__(self):
+        return f"<Tag(id={self.id}, name='{self.name}')>"
+
+
+class Category(Base):
+    """分类表 - 用于论文的文件夹式分类"""
+    __tablename__ = "categories"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String(100), nullable=False, comment="分类名称")
+    parent_id = Column(Integer, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True, comment="父分类ID")
+    icon = Column(String(50), nullable=True, default="📁", comment="分类图标")
+    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    
+    # 自引用关系
+    children = relationship("Category", backref="parent", remote_side=[id])
+    
+    def __repr__(self):
+        return f"<Category(id={self.id}, name='{self.name}')>"
+
+
+class Scholar(Base):
+    """学者表 - 追踪关注的学者"""
+    __tablename__ = "scholars"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String(100), nullable=False, comment="学者姓名")
+    institution = Column(String(200), nullable=True, comment="所属机构")
+    profile_url = Column(String(500), nullable=True, comment="个人主页URL")
+    google_scholar_id = Column(String(100), nullable=True, comment="Google Scholar ID")
+    semantic_scholar_id = Column(String(100), nullable=True, comment="Semantic Scholar ID")
+    h_index = Column(Integer, nullable=True, comment="H-index")
+    citation_count = Column(Integer, default=0, comment="总引用数")
+    research_interests = Column(Text, nullable=True, comment="研究兴趣，JSON格式")
+    honors = Column(Text, nullable=True, comment="荣誉列表，JSON格式")
+    is_big_shot = Column(Boolean, default=False, comment="是否为大佬")
+    notes = Column(Text, nullable=True, comment="用户备注")
+    last_synced_at = Column(DateTime, nullable=True, comment="最后同步时间")
+    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
+    
+    # 关系
+    tags = relationship("Tag", secondary=scholar_tags, backref="scholars")
+    
+    def __repr__(self):
+        return f"<Scholar(id={self.id}, name='{self.name}', h_index={self.h_index})>"
+
+
+class ChatHistory(Base):
+    """AI研讨室对话历史表"""
+    __tablename__ = "chat_history"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, comment="论文ID")
+    role = Column(String(20), nullable=False, comment="角色: user/assistant")
+    content = Column(Text, nullable=False, comment="消息内容")
+    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    
+    # 关系
+    paper = relationship("Paper", back_populates="chat_history")
+    
+    def __repr__(self):
+        return f"<ChatHistory(paper_id={self.paper_id}, role='{self.role}')>"

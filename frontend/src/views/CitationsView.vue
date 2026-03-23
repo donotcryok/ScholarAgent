@@ -142,12 +142,35 @@
         </div>
       </div>
 
-      <!-- 引用列表 -->
+      <!-- Tab 切换 -->
       <div class="bg-white rounded-lg shadow">
-        <div class="px-6 py-4 border-b border-gray-200">
-          <h2 class="text-lg font-medium text-gray-900">引用明细</h2>
+        <div class="border-b border-gray-200">
+          <nav class="flex -mb-px">
+            <button
+              @click="activeTab = 'list'"
+              :class="activeTab === 'list' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+              class="py-4 px-6 text-center border-b-2 font-medium text-sm flex items-center"
+            >
+              <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
+              </svg>
+              引用明细
+            </button>
+            <button
+              @click="activeTab = 'graph'"
+              :class="activeTab === 'graph' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
+              class="py-4 px-6 text-center border-b-2 font-medium text-sm flex items-center"
+            >
+              <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>
+              </svg>
+              📊 引用图谱
+            </button>
+          </nav>
         </div>
-        <div class="divide-y divide-gray-200">
+
+        <!-- 引用列表 Tab -->
+        <div v-show="activeTab === 'list'" class="divide-y divide-gray-200">
           <div 
             v-for="citation in citationData.citations" 
             :key="citation.id"
@@ -214,6 +237,40 @@
             <p class="mt-2">暂无引用数据</p>
           </div>
         </div>
+
+        <!-- 引用图谱 Tab -->
+        <div v-show="activeTab === 'graph'" class="p-6">
+          <!-- 图例说明 -->
+          <div class="mb-4 flex flex-wrap gap-4 text-sm">
+            <div class="flex items-center">
+              <span class="w-4 h-4 rounded-full bg-indigo-600 mr-2"></span>
+              <span class="text-gray-600">我的论文</span>
+            </div>
+            <div class="flex items-center">
+              <span class="w-4 h-4 rounded-full bg-blue-400 mr-2"></span>
+              <span class="text-gray-600">引用论文</span>
+            </div>
+            <div class="flex items-center">
+              <span class="w-4 h-4 rounded-full bg-gray-400 mr-2"></span>
+              <span class="text-gray-600">普通作者</span>
+            </div>
+            <div class="flex items-center">
+              <span class="w-4 h-4 rounded-full bg-yellow-500 mr-2 ring-2 ring-yellow-400"></span>
+              <span class="text-gray-600">⭐ 大佬作者</span>
+            </div>
+          </div>
+          
+          <!-- ECharts 图表容器 -->
+          <div ref="chartContainer" class="w-full" style="height: 600px;"></div>
+          
+          <!-- 无数据提示 -->
+          <div v-if="!hasGraphData" class="text-center py-12 text-gray-500">
+            <svg class="w-12 h-12 mx-auto text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>
+            </svg>
+            <p class="mt-2">暂无引用图谱数据，请先同步数据</p>
+          </div>
+        </div>
       </div>
     </template>
 
@@ -231,15 +288,26 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch, nextTick, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { getPaperCitations, syncFromScholar } from '../api'
+import * as echarts from 'echarts'
 
 const route = useRoute()
 const loading = ref(true)
 const citationData = ref(null)
 const syncing = ref(false)
 const syncResult = ref(null)
+const activeTab = ref('list')
+const chartContainer = ref(null)
+let chartInstance = null
+
+// 计算是否有图谱数据
+const hasGraphData = computed(() => {
+  return citationData.value && 
+         citationData.value.citations && 
+         citationData.value.citations.length > 0
+})
 
 // 加载引用数据
 const loadCitations = async () => {
@@ -369,7 +437,267 @@ const getCoreColor = (rank) => {
   return colors[rank] || 'bg-gray-100 text-gray-800'
 }
 
+// 构建 ECharts 图谱数据
+const buildGraphData = () => {
+  if (!citationData.value || !citationData.value.citations) {
+    return { nodes: [], links: [] }
+  }
+
+  const nodes = []
+  const links = []
+  const nodeMap = new Map()
+  
+  // 中心节点：我的论文
+  const centerNodeId = 'paper-center'
+  nodes.push({
+    id: centerNodeId,
+    name: citationData.value.paper.title.length > 30 
+      ? citationData.value.paper.title.substring(0, 30) + '...' 
+      : citationData.value.paper.title,
+    fullName: citationData.value.paper.title,
+    category: 0,
+    symbolSize: 60,
+    itemStyle: {
+      color: '#4F46E5' // indigo-600
+    },
+    label: {
+      show: true,
+      fontSize: 14,
+      fontWeight: 'bold'
+    }
+  })
+  nodeMap.set(centerNodeId, true)
+
+  // 遍历引用论文
+  citationData.value.citations.forEach((citation, index) => {
+    // 引用论文节点
+    const citingPaperId = `citing-${index}`
+    const citingPaperName = citation.citing_paper_title.length > 25
+      ? citation.citing_paper_title.substring(0, 25) + '...'
+      : citation.citing_paper_title
+    
+    const hasBigShot = hasBigShotAuthor(citation.authors)
+    
+    nodes.push({
+      id: citingPaperId,
+      name: citingPaperName,
+      fullName: citation.citing_paper_title,
+      category: 1,
+      symbolSize: hasBigShot ? 40 : 30,
+      itemStyle: {
+        color: hasBigShot ? '#F59E0B' : '#60A5FA' // yellow-500 or blue-400
+      },
+      label: {
+        show: true,
+        fontSize: hasBigShot ? 12 : 10,
+        fontWeight: hasBigShot ? 'bold' : 'normal'
+      }
+    })
+    nodeMap.set(citingPaperId, true)
+
+    // 连接：我的论文 -> 引用论文
+    links.push({
+      source: centerNodeId,
+      target: citingPaperId,
+      value: 1
+    })
+
+    // 遍历引用作者
+    citation.authors.forEach((author, authorIndex) => {
+      const authorId = `author-${index}-${authorIndex}`
+      const authorName = author.name
+      
+      // 检查是否已存在同名作者节点（避免重复）
+      let existingAuthorId = null
+      for (const [id, nodeData] of nodeMap.entries()) {
+        if (id.startsWith('author-') && nodeData.name === authorName) {
+          existingAuthorId = id
+          break
+        }
+      }
+
+      if (existingAuthorId) {
+        // 已存在同名作者，只添加连接
+        links.push({
+          source: citingPaperId,
+          target: existingAuthorId,
+          value: 1
+        })
+      } else {
+        // 创建新作者节点
+        nodes.push({
+          id: authorId,
+          name: author.is_big_shot ? `⭐ ${authorName}` : authorName,
+          realName: authorName,
+          category: author.is_big_shot ? 3 : 2,
+          symbolSize: author.is_big_shot ? 35 : 20,
+          itemStyle: {
+            color: author.is_big_shot ? '#EAB308' : '#9CA3AF', // yellow-500 or gray-400
+            borderColor: author.is_big_shot ? '#FCD34D' : undefined,
+            borderWidth: author.is_big_shot ? 3 : 0
+          },
+          label: {
+            show: true,
+            fontSize: author.is_big_shot ? 12 : 9,
+            fontWeight: author.is_big_shot ? 'bold' : 'normal',
+            color: author.is_big_shot ? '#92400E' : '#4B5563'
+          }
+        })
+        nodeMap.set(authorId, { name: authorName })
+
+        // 连接：引用论文 -> 作者
+        links.push({
+          source: citingPaperId,
+          target: authorId,
+          value: 1
+        })
+      }
+    })
+  })
+
+  return { nodes, links }
+}
+
+// 初始化 ECharts 图表
+const initChart = () => {
+  if (!chartContainer.value || !hasGraphData.value) return
+
+  // 销毁旧实例
+  if (chartInstance) {
+    chartInstance.dispose()
+  }
+
+  chartInstance = echarts.init(chartContainer.value)
+  
+  const { nodes, links } = buildGraphData()
+
+  const option = {
+    title: {
+      text: '引用关系图谱',
+      left: 'center',
+      top: 10,
+      textStyle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#1F2937'
+      }
+    },
+    tooltip: {
+      trigger: 'item',
+      formatter: (params) => {
+        if (params.dataType === 'node') {
+          const fullName = params.data.fullName || params.data.realName || params.data.name
+          const category = params.data.category
+          let categoryText = ''
+          switch (category) {
+            case 0: categoryText = '我的论文'; break
+            case 1: categoryText = '引用论文'; break
+            case 2: categoryText = '作者'; break
+            case 3: categoryText = '⭐ 大佬作者'; break
+          }
+          return `<div style="max-width: 300px;">
+            <div style="font-weight: bold; margin-bottom: 4px;">${fullName}</div>
+            <div style="color: #6B7280; font-size: 12px;">类型: ${categoryText}</div>
+          </div>`
+        } else if (params.dataType === 'edge') {
+          return '引用关系'
+        }
+        return ''
+      }
+    },
+    legend: [{
+      data: ['我的论文', '引用论文', '作者', '⭐ 大佬作者'],
+      orient: 'vertical',
+      right: 10,
+      top: 50,
+      itemGap: 10,
+      textStyle: {
+        fontSize: 12
+      }
+    }],
+    series: [{
+      type: 'graph',
+      layout: 'force',
+      data: nodes,
+      links: links,
+      categories: [
+        { name: '我的论文' },
+        { name: '引用论文' },
+        { name: '作者' },
+        { name: '⭐ 大佬作者' }
+      ],
+      roam: true,
+      draggable: true,
+      label: {
+        position: 'right',
+        formatter: '{b}'
+      },
+      labelLayout: {
+        hideOverlap: true
+      },
+      scaleLimit: {
+        min: 0.4,
+        max: 2
+      },
+      lineStyle: {
+        color: '#D1D5DB',
+        curveness: 0.1,
+        width: 1.5
+      },
+      emphasis: {
+        focus: 'adjacency',
+        lineStyle: {
+          width: 3
+        }
+      },
+      force: {
+        repulsion: 300,
+        gravity: 0.1,
+        edgeLength: [50, 150],
+        layoutAnimation: true
+      }
+    }]
+  }
+
+  chartInstance.setOption(option)
+}
+
+// 监听 Tab 切换，延迟初始化图表
+watch(activeTab, async (newTab) => {
+  if (newTab === 'graph') {
+    await nextTick()
+    setTimeout(() => {
+      initChart()
+    }, 100)
+  }
+})
+
+// 监听数据变化，更新图表
+watch(citationData, async () => {
+  if (activeTab.value === 'graph') {
+    await nextTick()
+    setTimeout(() => {
+      initChart()
+    }, 100)
+  }
+}, { deep: true })
+
+// 窗口大小变化时重新调整图表
+const handleResize = () => {
+  if (chartInstance) {
+    chartInstance.resize()
+  }
+}
+
 onMounted(() => {
   loadCitations()
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+  if (chartInstance) {
+    chartInstance.dispose()
+  }
 })
 </script>

@@ -1,0 +1,184 @@
+"""
+引用数据同步服务
+负责从 Semantic Scholar 获取真实的引用数据
+"""
+import json
+from typing import Dict, Any, Optional, List
+from loguru import logger
+from sqlalchemy.orm import Session
+
+from app.models.models import Paper, Citation, Author, CitationAuthor
+from app.scraper.semantic_scholar import SemanticScholarScraper
+
+
+async def sync_paper_citations(
+    paper_id: int, 
+    db: Session, 
+    max_citations: int = 50
+) -> Dict[str, Any]:
+    """
+    同步论文的引用数据
+    
+    这是核心同步函数，严格使用 Semantic Scholar 的 citations API
+    获取"谁引用了本论文"的真实数据。
+    
+    Args:
+        paper_id: 数据库中的论文 ID
+        db: 数据库会话
+        max_citations: 最大同步引用数
+        
+    Returns:
+        同步结果 {'success': bool, 'count': int, 'message': str}
+    """
+    result = {
+        'success': False,
+        'count': 0,
+        'message': '',
+        'citations': []
+    }
+    
+    try:
+        # 获取论文
+        paper = db.query(Paper).filter(Paper.id == paper_id).first()
+        if not paper:
+            result['message'] = f'论文不存在: ID={paper_id}'
+            return result
+        
+        logger.info(f"[CitationSync] 开始同步论文引用: {paper.title[:50]}")
+        
+        # 初始化 Semantic Scholar 爬虫
+        scraper = SemanticScholarScraper(timeout=30)
+        
+        # 确定查询方式
+        s2_paper_id = None
+        
+        # 方式1: 使用 DOI 查询
+        if paper.doi:
+            logger.info(f"[CitationSync] 使用 DOI 查询: {paper.doi}")
+            paper_info = await scraper.get_paper_by_id(f"DOI:{paper.doi}")
+            if paper_info:
+                s2_paper_id = paper_info.get("paper_id")
+        
+        # 方式2: 使用标题查询
+        if not s2_paper_id:
+            logger.info(f"[CitationSync] 使用标题查询")
+            paper_info = await scraper.get_paper_by_title(paper.title)
+            if paper_info:
+                s2_paper_id = paper_info.get("paper_id")
+        
+        if not s2_paper_id:
+            result['message'] = '无法在 Semantic Scholar 找到该论文'
+            logger.warning(f"[CitationSync] {result['message']}")
+            return result
+        
+        logger.info(f"[CitationSync] 找到 S2 Paper ID: {s2_paper_id}")
+        
+        # 获取引用列表 - 这是关键！使用 citations API
+        citations = await scraper.get_paper_citations(s2_paper_id, max_results=max_citations)
+        
+        if not citations:
+            result['success'] = True
+            result['message'] = '该论文暂无引用数据'
+            return result
+        
+        # 保存引用数据
+        saved_count = 0
+        for citing_paper in citations:
+            try:
+                # 检查是否已存在
+                existing = db.query(Citation).filter(
+                    Citation.paper_id == paper_id,
+                    Citation.title == citing_paper.get("title", "")
+                ).first()
+                
+                if existing:
+                    continue
+                
+                # 创建引用记录
+                citation = Citation(
+                    paper_id=paper_id,
+                    title=citing_paper.get("title", ""),
+                    year=citing_paper.get("year"),
+                    venue=citing_paper.get("venue", ""),
+                    source="semantic_scholar"
+                )
+                db.add(citation)
+                db.flush()  # 获取 ID
+                
+                # 处理引用论文的作者
+                authors = citing_paper.get("authors", [])
+                for author_data in authors:
+                    author_name = author_data.get("name", "") if isinstance(author_data, dict) else str(author_data)
+                    if not author_name:
+                        continue
+                    
+                    # 查找或创建作者
+                    author = db.query(Author).filter(Author.name == author_name).first()
+                    if not author:
+                        author = Author(name=author_name)
+                        db.add(author)
+                        db.flush()
+                    
+                    # 创建引用作者关联
+                    citation_author = CitationAuthor(
+                        citation_id=citation.id,
+                        author_id=author.id
+                    )
+                    db.add(citation_author)
+                
+                saved_count += 1
+                result['citations'].append({
+                    'title': citation.title,
+                    'year': citation.year,
+                    'venue': citation.venue
+                })
+                
+            except Exception as e:
+                logger.warning(f"[CitationSync] 保存引用失败: {e}")
+                continue
+        
+        # 更新论文引用数
+        paper.citation_count = saved_count
+        db.commit()
+        
+        result['success'] = True
+        result['count'] = saved_count
+        result['message'] = f'成功同步 {saved_count} 条引用数据'
+        
+        logger.info(f"[CitationSync] {result['message']}")
+        return result
+        
+    except Exception as e:
+        logger.error(f"[CitationSync] 同步失败: {e}")
+        db.rollback()
+        result['message'] = f'同步失败: {str(e)}'
+        return result
+
+
+async def sync_citations_background(paper_id: int, db_url: str = "sqlite:///./data/scholar.db"):
+    """
+    后台任务版本的引用同步
+    
+    用于 BackgroundTasks 调用，创建独立的数据库会话
+    
+    Args:
+        paper_id: 论文 ID
+        db_url: 数据库连接字符串
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    
+    try:
+        # 创建临时数据库会话
+        engine = create_engine(db_url)
+        SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        db = SessionLocal()
+        
+        try:
+            result = await sync_paper_citations(paper_id, db)
+            logger.info(f"[CitationSync] 后台同步完成: {result['message']}")
+        finally:
+            db.close()
+            
+    except Exception as e:
+        logger.error(f"[CitationSync] 后台同步异常: {e}")

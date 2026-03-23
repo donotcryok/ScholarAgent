@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     # 数据库配置
     DATABASE_URL: str = "sqlite:///./data/scholar.db"
     
-    # CORS配置
-    CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
+    # CORS配置 - 开发模式允许所有来源
+    CORS_ORIGINS: List[str] = ["*"]
     
     # API前缀
     API_PREFIX: str = "/api"

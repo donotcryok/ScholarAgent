@@ -1,0 +1,97 @@
+{
+  "ccf": {
+    "A": [
+      "CVPR", "ICCV", "NeurIPS", "ICML", "ACL", "EMNLP", "NAACL", "AAAI", "IJCAI",
+      "SIGGRAPH", "SIGMOD", "VLDB", "ICDE", "SOSP", "OSDI", "ASPLOS", "PLDI",
+      "CRYPTO", "EUROCRYPT", "ASIACRYPT", "FOCS", "STOC", "SC", "DAC", "ICCAD",
+      "ISCA", "MICRO", "HPCA", "SIGCOMM", "MobiCom", "INFOCOM", "WWW", "KDD",
+      "SIGIR", "ICSE", "FSE", "ASE", "TSE", "TOSEM", "JACM", "CACM"
+    ],
+    "B": [
+      "ECCV", "BMVC", "ACCV", "WACV", "ICPR", "ICDAR", "COLING", "LREC",
+      "SIGKDD", "SDM", "CIKM", "WSDM", "ECML", "PKDD", "ICDM", "ECIR",
+      "EDBT", "SSDBM", "DASFAA", "SIGSPATIAL", "PODS", "ICDT", "SoCC",
+      "EuroSys", "CLUSTER", "HPDC", "IPDPS", "ICS", "SCC", "ICWS", "SERVICE",
+      "CCS", "ESORICS", "ACSAC", "NDSS", "RAID", "CHI", "UIST", "CSCW",
+      "ICASSP", "INTERSPEECH", "ICRA", "IROS", "RSS", "CASE", "CDC", "ACC",
+      "IEEE T-PAMI", "IEEE T-KDE", "IEEE T-NNLS", "IEEE T-CYB", "IEEE T-IP"
+    ],
+    "C": [
+      "PCM", "PRICAI", "ICANN", "ICONIP", "IJCNN", "ESANN", "NIPS Workshop",
+      "ICML Workshop", "MLA", "CCFA", "CCFB", "CCFC", "JSA", "JCST", "软件学报",
+      "计算机学报", "计算机研究与发展", "中文信息学报", "自动化学报"
+    ]
+  },
+  "core": {
+    "A*": [
+      "CVPR", "ICCV", "NeurIPS", "ICML", "ACL", "EMNLP", "SIGGRAPH", "SIGMOD",
+      "VLDB", "SOSP", "OSDI", "ASPLOS", "CRYPTO", "FOCS", "STOC", "SC", "ISCA",
+      "MICRO", "SIGCOMM", "MobiCom", "WWW", "KDD", "SIGIR", "ICSE", "FSE", "CHI"
+    ],
+    "A": [
+      "ECCV", "AAAI", "IJCAI", "NAACL", "COLING", "ECML-PKDD", "ICDM", "CIKM",
+      "WSDM", "ICDE", "EDBT", "EuroSys", "CCS", "EUROCRYPT", "ASIACRYPT",
+      "NDSS", "ESORICS", "UIST", "CSCW", "ICASSP", "INTERSPEECH", "ICRA", "IROS",
+      "CDC", "ACC", "DAC", "ICCAD", "HPCA", "INFOCOM", "SoCC", "ASE", "TSE"
+    ],
+    "B": [
+      "BMVC", "ACCV", "WACV", "ICPR", "ICDAR", "LREC", "SDM", "ECIR", "SSDBM",
+      "DASFAA", "SIGSPATIAL", "PODS", "ICDT", "CLUSTER", "HPDC", "IPDPS", "ICS",
+      "SCC", "ICWS", "ACSAC", "RAID", "RSS", "CASE", "PCM", "PRICAI", "ICANN",
+      "ICONIP", "IJCNN", "IEEE T-PAMI", "IEEE T-KDE", "JACM"
+    ],
+    "C": [
+      "ESANN", "MLA", "ACIS", "ICIS", "PACIS", "APWeb", "WAIM", "DEXA",
+      "IDEAS", "DaWaK", "HAIS", "IEA/AIE", "KES", "KES-AMSTA"
+    ]
+  },
+  "venue_aliases": {
+    "neurips": "NeurIPS",
+    "nips": "NeurIPS",
+    "icml": "ICML",
+    "cvpr": "CVPR",
+    "iccv": "ICCV",
+    "eccv": "ECCV",
+    "aaai": "AAAI",
+    "ijcai": "IJCAI",
+    "acl": "ACL",
+    "emnlp": "EMNLP",
+    "naacl": "NAACL",
+    "kdd": "KDD",
+    "sigmod": "SIGMOD",
+    "vldb": "VLDB",
+    "icde": "ICDE",
+    "sigir": "SIGIR",
+    "www": "WWW",
+    "icse": "ICSE",
+    "fse": "FSE",
+    "ase": "ASE",
+    "isca": "ISCA",
+    "micro": "MICRO",
+    "hpca": "HPCA",
+    "asplos": "ASPLOS",
+    "sosp": "SOSP",
+    "osdi": "OSDI",
+    "sigcomm": "SIGCOMM",
+    "mobicom": "MobiCom",
+    "infocom": "INFOCOM",
+    "crypto": "CRYPTO",
+    "eurocrypt": "EUROCRYPT",
+    "asiacrypt": "ASIACRYPT",
+    "focs": "FOCS",
+    "stoc": "STOC",
+    "chi": "CHI",
+    "uist": "UIST",
+    "cscw": "CSCW",
+    "dac": "DAC",
+    "iccad": "ICCAD",
+    "sc": "SC",
+    "icra": "ICRA",
+    "iros": "IROS",
+    "icassp": "ICASSP",
+    "interspeech": "INTERSPEECH",
+    "siggraph": "SIGGRAPH",
+    "ccs": "CCS",
+    "ndss": "NDSS"
+  }
+}

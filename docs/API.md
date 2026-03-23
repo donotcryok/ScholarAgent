@@ -464,6 +464,174 @@ GET /api/ai/status
 
 ---
 
+## 分类管理接口
+
+### 获取分类列表
+
+**GET** `/categories`
+
+#### 响应示例
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": [
+    {
+      "id": 1,
+      "name": "机器学习",
+      "description": "机器学习相关论文",
+      "parent_id": null,
+      "paper_count": 15,
+      "created_at": "2026-03-22T10:00:00"
+    }
+  ]
+}
+```
+
+### 创建分类
+
+**POST** `/categories`
+
+#### 请求体
+
+```json
+{
+  "name": "深度学习",
+  "description": "深度学习论文",
+  "parent_id": 1
+}
+```
+
+### 更新分类
+
+**PUT** `/categories/{category_id}`
+
+### 删除分类
+
+**DELETE** `/categories/{category_id}`
+
+### 添加论文到分类
+
+**POST** `/categories/{category_id}/papers/{paper_id}`
+
+### 从分类移除论文
+
+**DELETE** `/categories/{category_id}/papers/{paper_id}`
+
+### 获取分类下的论文
+
+**GET** `/categories/{category_id}/papers`
+
+---
+
+## 数据导出接口
+
+### 导出论文 CSV
+
+**GET** `/export/papers/csv`
+
+#### 请求参数
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| search | string | 否 | 搜索关键词 |
+| ccf_rank | string | 否 | CCF评级筛选 |
+| core_rank | string | 否 | CORE评级筛选 |
+| year | int | 否 | 年份筛选 |
+
+#### 响应
+
+返回 `text/csv` 文件流，UTF-8 BOM 编码。
+
+### 导出论文 PDF
+
+**GET** `/export/papers/pdf`
+
+#### 响应
+
+返回 `application/pdf` 文件流。
+
+### 导出论文 BibTeX
+
+**GET** `/export/papers/bibtex`
+
+#### 请求参数
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| paper_ids | string | 否 | 论文ID列表，逗号分隔 |
+
+#### 响应
+
+返回 `text/plain` BibTeX 格式文件。
+
+### 导出论文 JSON
+
+**GET** `/export/papers/json`
+
+#### 响应
+
+返回 `application/json` 文件流。
+
+### 导出引用 CSV
+
+**GET** `/export/citations/csv`
+
+#### 请求参数
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| paper_id | int | 否 | 按论文ID筛选 |
+
+### 导出学者 CSV
+
+**GET** `/export/scholars/csv`
+
+---
+
+## 候选搜索接口
+
+### 搜索论文候选
+
+**POST** `/papers/search-candidates`
+
+用于在添加论文前，显示多个匹配结果供用户选择。
+
+#### 请求体
+
+```json
+{
+  "query": "10.1145/1234567",
+  "max_results": 5
+}
+```
+
+#### 响应示例
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "input_type": "doi",
+    "candidates": [
+      {
+        "paper_id": "abc123",
+        "title": "论文标题",
+        "year": 2023,
+        "authors": ["作者1", "作者2"],
+        "venue": "会议名称",
+        "citation_count": 42,
+        "url": "https://..."
+      }
+    ]
+  }
+}
+```
+
+---
+
 ## HTTP 状态码
 
 | 状态码 | 说明 |

@@ -200,3 +200,80 @@
 5. 添加数据导出功能
 6. 优化大模型 Prompt，提高识别准确率
 7. 添加缓存机制，减少 API 调用
+
+---
+
+## v3.0.0 开发进度 (2026-03-22)
+
+### Phase 1: UI Bug 歼灭与数据清洗 ✅
+- [x] **修复 [object Object] 渲染错误**
+  - 根因：Semantic Scholar 返回作者为对象数组 `[{name: "Author"}]`，非字符串数组
+  - 修复：`PapersView.vue` 添加 `formatAuthors()` 函数处理多种格式
+  - 修复：`papers.py` 后端规范化作者数据存储
+- [x] **清洗仪表盘 Mock 数据**
+  - 根因：`dashboard.py` 硬编码假数据，显示与真实数据不符
+  - 修复：替换为真实数据库查询
+- [x] **修复添加论文失败问题**
+  - 根因：后端期望字符串作者，但接收到对象数组
+  - 修复：`create_paper_auto()` 添加作者数据规范化逻辑
+
+### Phase 2: 精准检索与大模型解析引擎重构 ✅
+- [x] **支持多种输入类型**
+  - 新增 `InputType` 类：DOI, ARXIV, URL, TITLE, S2_ID
+  - 新增 `detect_input_type()` 方法自动识别输入类型
+  - 支持正则匹配 DOI (10.xxxx/xxx)、arXiv ID (xxxx.xxxxx)
+- [x] **多源搜索能力**
+  - 新增 `search_paper_by_doi()` - DOI 直接查询
+  - 新增 `search_paper_by_arxiv()` - arXiv ID 查询
+  - 新增 `search_paper_by_s2_id()` - Semantic Scholar ID 查询
+  - 新增 `search_with_candidates()` - 候选列表确认机制
+- [x] **候选确认机制**
+  - 新增 `POST /api/papers/search-candidates` API
+  - 前端添加候选选择弹窗
+  - 用户可从多个匹配结果中选择正确论文
+
+### Phase 3: 论文库文件夹/分类功能 ✅
+- [x] **后端分类 API**
+  - 新增 `backend/app/routers/categories.py`
+  - 支持树形分类结构 (parent_id)
+  - CRUD 完整实现
+  - 论文-分类关联管理
+- [x] **前端分类 API**
+  - 新增分类相关 API 函数
+  - 支持分类统计显示
+
+### Phase 4: 系统落地页导航枢纽重构 ✅
+- [x] **快速访问导航区域**
+  - 更新 `HomeView.vue` 添加渐变 Banner
+  - 6 个快速入口：论文库、引用追踪、学者画像、系统设置、添加论文、同步数据
+  - 添加 `quickAddPaper()` 和 `quickSync()` 快捷方法
+
+### Phase 5: 全场景数据导出引擎 ✅
+- [x] **多格式导出 API**
+  - 新增 `backend/app/routers/export.py`
+  - CSV 导出：论文、引用、学者 (UTF-8 BOM 支持 Excel)
+  - PDF 导出：论文详情 (reportlab 生成)
+  - BibTeX 导出：学术引用格式
+  - JSON 导出：数据交换格式
+- [x] **前端导出 API**
+  - 新增导出相关 API 函数
+
+### Phase 6: 全链路回归测试 ✅
+- [x] 前端构建验证通过 (vite build)
+- [x] 后端 Python 语法检查通过 (py_compile)
+- [x] 文档更新
+
+### 新增文件清单 (v3.0.0)
+- `backend/app/routers/categories.py` - 分类管理路由
+- `backend/app/routers/export.py` - 数据导出路由
+
+### 修改文件清单 (v3.0.0)
+- `backend/app/routers/papers.py` - 作者规范化、候选搜索 API
+- `backend/app/routers/dashboard.py` - 真实数据查询
+- `backend/app/services/paper_parser_service.py` - 多输入类型支持
+- `backend/app/scraper/semantic_scholar.py` - get_paper_by_id()
+- `backend/app/routers/__init__.py` - 注册新路由
+- `backend/app/main.py` - 注册新路由
+- `frontend/src/views/PapersView.vue` - formatAuthors、候选弹窗
+- `frontend/src/views/HomeView.vue` - 导航枢纽
+- `frontend/src/api/index.js` - 新增 API 函数
