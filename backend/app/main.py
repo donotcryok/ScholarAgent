@@ -12,7 +12,7 @@ import sys
 
 from app.config import settings
 from app.database import init_db
-from app.routers import papers_router, citations_router, sync_router, dashboard_router, ai_agent_router, settings_router, scholars_router, categories_router, export_router
+from app.routers import papers_router, citations_router, sync_router, dashboard_router, ai_agent_router, settings_router, scholars_router, categories_router, export_router, system_router
 from app.middleware import RateLimitMiddleware
 from app.utils.error_handler import register_exception_handlers
 
@@ -63,6 +63,8 @@ app.include_router(settings_router)  # 设置路由已包含 /api 前缀
 app.include_router(scholars_router, prefix=settings.API_PREFIX)
 app.include_router(categories_router, prefix=settings.API_PREFIX)
 app.include_router(export_router, prefix=settings.API_PREFIX)
+# system_router 已包含 /api/system 前缀，无需额外 prefix
+app.include_router(system_router)
 
 
 @app.on_event("startup")

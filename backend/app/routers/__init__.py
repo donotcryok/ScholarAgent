@@ -8,3 +8,4 @@ from app.routers.settings import router as settings_router
 from app.routers.scholars import router as scholars_router
 from app.routers.categories import router as categories_router
 from app.routers.export import router as export_router
+from app.routers.system import router as system_router  # v6.2.0 新增
