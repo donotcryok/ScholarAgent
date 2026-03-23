@@ -70,9 +70,11 @@ export const createPaperAuto = (data) => {
 /**
  * 解析论文元数据（预览）
  * @param {Object} data - { title: string }
+ * @param {AbortSignal} signal - 可选的 AbortSignal 用于取消请求
  */
-export const parsePaper = (data) => {
-  return api.post('/papers/parse', data)
+export const parsePaper = (data, signal = null) => {
+  const config = signal ? { signal } : {}
+  return api.post('/papers/parse', data, config)
 }
 
 /**
@@ -80,9 +82,23 @@ export const parsePaper = (data) => {
  * 支持标题、DOI、arXiv ID、URL 等多种输入格式
  * @param {Object} data - { title: string }
  * @param {number} maxResults - 最大返回结果数
+ * @param {AbortSignal} signal - 可选的 AbortSignal 用于取消请求
  */
-export const searchPaperCandidates = (data, maxResults = 5) => {
-  return api.post('/papers/search-candidates', data, { params: { max_results: maxResults } })
+export const searchPaperCandidates = (data, maxResults = 5, signal = null) => {
+  const config = {
+    params: { max_results: maxResults },
+    ...(signal ? { signal } : {})
+  }
+  return api.post('/papers/search-candidates', data, config)
+}
+
+/**
+ * 从预览数据创建论文（强制预览-确认-添加流程）
+ * 用户必须先预览解析结果，确认后再调用此接口创建论文
+ * @param {Object} data - 预览数据（包含 title, year, venue, authors 等）
+ */
+export const createPaperFromPreview = (data) => {
+  return api.post('/papers/create-from-preview', data)
 }
 
 /**
@@ -510,6 +526,14 @@ export const updateScholar = (id, data) => {
  */
 export const deleteScholar = (id) => {
   return api.delete(`/scholars/${id}`)
+}
+
+/**
+ * 获取学者洞察画像 (AI 分析)
+ * @param {string} name - 学者姓名
+ */
+export const getScholarInsights = (name) => {
+  return api.get('/scholars/insights', { params: { name } })
 }
 
 // ==================== 标签和分类 API ====================

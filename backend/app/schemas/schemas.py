@@ -72,6 +72,8 @@ class AuthorBase(BaseModel):
 class AuthorResponse(AuthorBase):
     """作者响应模型"""
     id: int = Field(..., description="作者ID")
+    is_first_author: bool = Field(default=False, description="是否为第一作者")
+    is_corresponding_author: bool = Field(default=False, description="是否为通讯作者")
     created_at: datetime = Field(..., description="创建时间")
     
     class Config:

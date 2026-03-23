@@ -9,7 +9,7 @@ AI Agent API 路由
 
 作者: Scholar Agent Team
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional
@@ -170,6 +170,7 @@ async def get_ai_status():
 async def chat_with_paper(
     paper_id: int,
     request: ChatRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
     """
@@ -179,6 +180,9 @@ async def chat_with_paper(
     - 论文内容讨论
     - 技术概念解释
     - 研究建议
+    
+    特性：
+    - 后台保活：即使客户端断开，AI 回复也会保存到数据库
     
     Args:
         paper_id: 论文 ID
@@ -191,6 +195,9 @@ async def chat_with_paper(
         HTTPException 404: 论文不存在
         HTTPException 500: AI 服务错误
     """
+    import asyncio
+    from app.config import settings
+    
     logger.info(f"[AI聊天] 收到对话请求: paper_id={paper_id}, message={request.message[:30]}...")
     
     # ========== 第一步：查询论文 ==========
@@ -213,7 +220,61 @@ async def chat_with_paper(
                 "content": msg.content
             })
     
-    # ========== 第三步：调用 LLM 服务 ==========
+    # 保存必要数据用于后台任务
+    user_message = request.message
+    paper_title = paper.title
+    paper_venue = paper.venue
+    paper_year = paper.year
+    paper_abstract = paper.abstract
+    
+    # ========== 第三步：定义后台保存任务 ==========
+    async def save_chat_and_get_reply():
+        """后台任务：调用 LLM 并保存对话历史（即使客户端断开也继续执行）"""
+        from app.database import SessionLocal
+        
+        # 创建新的数据库会话（后台任务需要独立会话）
+        bg_db = SessionLocal()
+        
+        try:
+            # 调用 LLM 服务
+            reply = await llm_service.chat_about_paper(
+                paper_title=paper_title,
+                paper_venue=paper_venue,
+                paper_year=paper_year,
+                paper_abstract=paper_abstract,
+                user_message=user_message,
+                chat_history=chat_history
+            )
+            
+            # 保存用户消息
+            user_msg = ChatHistory(
+                paper_id=paper_id,
+                role="user",
+                content=user_message
+            )
+            bg_db.add(user_msg)
+            
+            # 保存 AI 回复
+            ai_msg = ChatHistory(
+                paper_id=paper_id,
+                role="assistant",
+                content=reply
+            )
+            bg_db.add(ai_msg)
+            
+            bg_db.commit()
+            logger.info(f"[AI聊天] ✅ 后台保存完成: paper_id={paper_id}")
+            
+            return reply
+            
+        except Exception as e:
+            logger.error(f"[AI聊天] 后台任务失败: {e}")
+            bg_db.rollback()
+            raise
+        finally:
+            bg_db.close()
+    
+    # ========== 第四步：调用 LLM 服务 ==========
     try:
         reply = await llm_service.chat_about_paper(
             paper_title=paper.title,
@@ -223,20 +284,26 @@ async def chat_with_paper(
             user_message=request.message,
             chat_history=chat_history
         )
+    except asyncio.CancelledError:
+        # 客户端断开连接，但 AI 仍在后台继续工作
+        logger.warning(f"[AI聊天] 客户端断开，启动后台保活任务: paper_id={paper_id}")
+        background_tasks.add_task(save_chat_and_get_reply)
+        raise HTTPException(
+            status_code=499,  # Client Closed Request
+            detail="客户端已断开，AI 正在后台继续处理，请稍后查看对话历史"
+        )
     except LLMKeyNotConfiguredError as e:
         logger.error(f"[AI聊天] API Key 未配置: {e}")
         raise HTTPException(
             status_code=500,
             detail=f"❌ {str(e)}"
         )
-    
     except LLMServiceError as e:
         logger.error(f"[AI聊天] LLM 服务错误: {e}")
         raise HTTPException(
             status_code=500,
             detail=f"❌ {str(e)}"
         )
-    
     except Exception as e:
         logger.error(f"[AI聊天] 未知错误: {e}")
         raise HTTPException(
@@ -244,7 +311,7 @@ async def chat_with_paper(
             detail=f"❌ AI 服务异常: {str(e)}"
         )
     
-    # ========== 第四步：保存对话历史到数据库 ==========
+    # ========== 第五步：保存对话历史到数据库 ==========
     try:
         # 保存用户消息
         user_msg = ChatHistory(
@@ -268,7 +335,7 @@ async def chat_with_paper(
         logger.warning(f"[AI聊天] 保存对话历史失败（不影响回复）: {e}")
         db.rollback()
     
-    # ========== 第五步：返回结果 ==========
+    # ========== 第六步：返回结果 ==========
     logger.info(f"[AI聊天] ✅ 对话完成: paper_id={paper_id}")
     
     return ApiResponse(

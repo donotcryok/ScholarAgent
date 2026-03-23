@@ -4,6 +4,8 @@ v3.0.0: 支持论文元数据自动解析
 """
 import json
 import os
+import re
+import asyncio
 import tempfile
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, File, UploadFile, Form
@@ -28,7 +30,28 @@ router = APIRouter(prefix="/papers", tags=["papers"])
 class PaperAutoCreate(BaseModel):
     """自动解析创建论文请求"""
     title: str  # 只需要标题
+
+
+class PaperPreviewCreate(BaseModel):
+    """从预览数据创建论文请求（强制预览-确认-添加流程）"""
+    title: str
+    year: Optional[int] = None
+    venue: Optional[str] = None
+    ccf_rank: Optional[str] = None
+    core_rank: Optional[str] = None
+    abstract: Optional[str] = None
+    doi: Optional[str] = None
+    citation_count: Optional[int] = 0
+    authors: Optional[List] = []
+    research_fields: Optional[List[str]] = []
+    source_url: Optional[str] = None
+    confidence: Optional[int] = None
     auto_parse: bool = True  # 是否自动解析
+    # v5.0.0 新增字段 - 全息数据入库
+    s2_paper_id: Optional[str] = None
+    publisher: Optional[str] = None
+    keywords: Optional[List[str]] = []
+    data_source: Optional[str] = None
 
 
 class PaperParseRequest(BaseModel):
@@ -52,11 +75,15 @@ async def get_papers(
     core_rank: Optional[str] = Query(None, description="CORE评级筛选"),
     year: Optional[int] = Query(None, description="年份筛选"),
     author_id: Optional[int] = Query(None, description="作者ID筛选"),
+    author_name: Optional[str] = Query(None, description="作者姓名筛选（支持模糊匹配）"),
     db: Session = Depends(get_db)
 ):
     """
     获取论文列表
     支持分页、搜索、筛选、按作者筛选
+    
+    v4.3 新增：
+    - author_name 参数：支持按作者姓名筛选论文
     """
     query = db.query(Paper)
     
@@ -77,12 +104,34 @@ async def get_papers(
     if year:
         query = query.filter(Paper.year == year)
     
-    # 按作者筛选
+    # 按作者ID筛选
     if author_id:
         # 通过 PaperAuthorLink 关联表筛选
         query = query.join(
             PaperAuthorLink, Paper.id == PaperAuthorLink.paper_id
         ).filter(PaperAuthorLink.author_id == author_id)
+    
+    # 按作者姓名筛选（新增）
+    if author_name:
+        # 先查找作者
+        author = db.query(Author).filter(Author.name == author_name).first()
+        if author:
+            query = query.join(
+                PaperAuthorLink, Paper.id == PaperAuthorLink.paper_id
+            ).filter(PaperAuthorLink.author_id == author.id)
+        else:
+            # 作者不存在，返回空结果
+            logger.info(f"[Papers] 作者 '{author_name}' 不存在，返回空结果")
+            return ApiResponse(
+                code=200,
+                message="成功",
+                data={
+                    "items": [],
+                    "total": 0,
+                    "page": page,
+                    "page_size": page_size
+                }
+            )
     
     # 排序（按年份降序，引用数降序）
     query = query.order_by(Paper.year.desc(), Paper.citation_count.desc())
@@ -112,6 +161,8 @@ async def get_papers(
                     profile_url=author.profile_url,
                     honors=author.honors.split(",") if author.honors else [],
                     is_big_shot=author.is_big_shot,
+                    is_first_author=link.is_first_author,
+                    is_corresponding_author=link.is_corresponding_author,
                     created_at=author.created_at
                 ))
         
@@ -302,19 +353,35 @@ async def create_paper_auto(
     
     metadata = result.get("data", {})
     
-    # 规范化作者列表 - 转换对象数组为字符串数组
+    # 规范化作者列表 - 保留完整的作者信息（包括 is_first_author, is_corresponding_author）
     raw_authors = metadata.get("authors", [])
-    normalized_authors = []
+    normalized_authors = []  # 用于存储作者姓名字符串（兼容旧逻辑）
+    author_details = []  # 用于存储完整作者信息
+    
     if raw_authors and isinstance(raw_authors, list):
-        for author_item in raw_authors:
+        for idx, author_item in enumerate(raw_authors):
             if isinstance(author_item, dict):
                 name = author_item.get("name", "")
                 if name:
                     normalized_authors.append(name)
+                    author_details.append({
+                        "name": name,
+                        "is_first_author": author_item.get("is_first_author", idx == 0),  # 默认第一位是第一作者
+                        "is_corresponding_author": author_item.get("is_corresponding_author", False)
+                    })
             elif isinstance(author_item, str) and author_item:
                 normalized_authors.append(author_item)
+                author_details.append({
+                    "name": author_item,
+                    "is_first_author": idx == 0,  # 默认第一位是第一作者
+                    "is_corresponding_author": False
+                })
     
-    # 创建论文
+    logger.info(f"[Papers] 作者解析: 共 {len(normalized_authors)} 位作者")
+    for detail in author_details:
+        logger.debug(f"[Papers]   - {detail['name']}: first={detail['is_first_author']}, corr={detail['is_corresponding_author']}")
+    
+    # 创建论文 - 全息数据入库
     paper = Paper(
         title=metadata.get("title") or paper_data.title,
         year=metadata.get("year"),
@@ -328,14 +395,20 @@ async def create_paper_auto(
         research_fields=json.dumps(metadata.get("research_fields", []), ensure_ascii=False) if metadata.get("research_fields") else None,
         auto_rank_confidence=metadata.get("confidence"),
         source_url=metadata.get("url"),
+        # v5.0.0 全息数据入库
+        s2_paper_id=metadata.get("paper_id"),
+        publisher=metadata.get("publisher"),
+        keywords=json.dumps(metadata.get("keywords", []), ensure_ascii=False) if metadata.get("keywords") else None,
+        data_source=metadata.get("source"),
     )
     db.add(paper)
     db.commit()
     db.refresh(paper)
     
-    # 处理作者 - 使用已规范化的作者列表
-    if normalized_authors:
-        for idx, author_name in enumerate(normalized_authors[:20]):  # 最多20个作者
+    # 处理作者 - 使用完整的作者信息
+    if author_details:
+        for idx, author_info in enumerate(author_details[:20]):  # 最多20个作者
+            author_name = author_info["name"]
             if not author_name or not isinstance(author_name, str):
                 continue
             
@@ -347,11 +420,13 @@ async def create_paper_auto(
                 db.commit()
                 db.refresh(author)
             
-            # 创建关联
+            # 创建关联 - 包含第一作者和通讯作者标记
             link = PaperAuthorLink(
                 paper_id=paper.id,
                 author_id=author.id,
-                author_order=idx + 1
+                author_order=idx + 1,
+                is_first_author=author_info["is_first_author"],
+                is_corresponding_author=author_info["is_corresponding_author"]
             )
             db.add(link)
         db.commit()
@@ -390,15 +465,24 @@ async def parse_paper_only(paper_data: PaperParseRequest, db: Session = Depends(
     仅解析论文元数据，不创建记录
     用于预览解析结果
     """
+    import asyncio
+    
     logger.info(f"[Papers] 预览解析论文: {paper_data.title[:50]}")
     
-    result = await parse_paper_from_title(paper_data.title, db)
-    
-    return ApiResponse(
-        code=200 if result.get("success") else 400,
-        message=result.get("message", "解析完成"),
-        data=result.get("data")
-    )
+    try:
+        result = await parse_paper_from_title(paper_data.title, db)
+        
+        return ApiResponse(
+            code=200 if result.get("success") else 400,
+            message=result.get("message", "解析完成"),
+            data=result.get("data")
+        )
+    except asyncio.CancelledError:
+        logger.info(f"[Papers] 预览解析请求被取消: {paper_data.title[:50]}")
+        raise
+    except Exception as e:
+        logger.error(f"[Papers] 预览解析失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/search-candidates", response_model=ApiResponse)
@@ -408,19 +492,150 @@ async def search_paper_candidates(
     max_results: int = 5
 ):
     """
-    搜索论文候选列表
-    返回多个匹配结果供用户确认
-    支持标题、DOI、arXiv ID、URL 等多种输入格式
-    """
-    logger.info(f"[Papers] 搜索候选: {paper_data.title[:50]}")
+    搜索论文候选列表（极简版）
     
-    from app.services.paper_parser_service import search_paper_candidates
-    result = await search_paper_candidates(paper_data.title, db, max_results)
+    核心业务流第一步：根据论文标题搜索，返回最多 5 条候选记录
+    - 只返回基础信息：标题、作者名、年份、DOI/外部ID
+    - 不调用 LLM，快速响应
+    - 用户需手动选择其中一条后，再调用 /parse 进行深度解析
+    """
+    query = paper_data.title.strip()
+    logger.info(f"[Papers] 搜索候选: {query[:50]}...")
+    
+    if not query:
+        return ApiResponse(
+            code=400,
+            message="请输入论文标题",
+            data={"candidates": []}
+        )
+    
+    try:
+        from app.services.paper_parser_service import search_paper_candidates as _search_candidates
+        result = await _search_candidates(query, db, max_results)
+        
+        return ApiResponse(
+            code=200 if result.get("success") else 400,
+            message=result.get("message", "搜索完成"),
+            data=result.get("data")
+        )
+    except asyncio.CancelledError:
+        logger.info(f"[Papers] 搜索候选请求被取消: {query[:50]}")
+        raise
+    except Exception as e:
+        logger.error(f"[Papers] 搜索候选失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/create-from-preview", response_model=ApiResponse)
+async def create_paper_from_preview(
+    paper_data: PaperPreviewCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
+    """
+    从预览数据创建论文（强制预览-确认-添加流程）
+    
+    用户必须先预览解析结果，确认后再调用此接口创建论文
+    避免二次解析导致的数据不一致问题
+    """
+    logger.info(f"[Papers] 从预览数据创建论文: {paper_data.title[:50]}")
+    
+    # 规范化作者列表
+    raw_authors = paper_data.authors or []
+    normalized_authors = []
+    author_details = []
+    
+    if raw_authors and isinstance(raw_authors, list):
+        for idx, author_item in enumerate(raw_authors):
+            if isinstance(author_item, dict):
+                name = author_item.get("name", "")
+                if name:
+                    normalized_authors.append(name)
+                    author_details.append({
+                        "name": name,
+                        "is_first_author": author_item.get("is_first_author", idx == 0),
+                        "is_corresponding_author": author_item.get("is_corresponding_author", False)
+                    })
+            elif isinstance(author_item, str) and author_item:
+                normalized_authors.append(author_item)
+                author_details.append({
+                    "name": author_item,
+                    "is_first_author": idx == 0,
+                    "is_corresponding_author": False
+                })
+    
+    # 创建论文 - 全息数据入库
+    paper = Paper(
+        title=paper_data.title,
+        year=paper_data.year,
+        venue=paper_data.venue,
+        ccf_rank=paper_data.ccf_rank,
+        core_rank=paper_data.core_rank,
+        abstract=paper_data.abstract,
+        doi=paper_data.doi,
+        citation_count=paper_data.citation_count or 0,
+        authors_list=json.dumps(normalized_authors, ensure_ascii=False) if normalized_authors else None,
+        research_fields=json.dumps(paper_data.research_fields, ensure_ascii=False) if paper_data.research_fields else None,
+        auto_rank_confidence=paper_data.confidence,
+        source_url=paper_data.source_url,
+        # v5.0.0 全息数据入库
+        s2_paper_id=paper_data.s2_paper_id,
+        publisher=paper_data.publisher,
+        keywords=json.dumps(paper_data.keywords, ensure_ascii=False) if paper_data.keywords else None,
+        data_source=paper_data.data_source,
+    )
+    db.add(paper)
+    db.commit()
+    db.refresh(paper)
+    
+    # 处理作者
+    if author_details:
+        for idx, author_info in enumerate(author_details[:20]):
+            author_name = author_info["name"]
+            if not author_name or not isinstance(author_name, str):
+                continue
+            
+            author = db.query(Author).filter(Author.name == author_name).first()
+            if not author:
+                author = Author(name=author_name)
+                db.add(author)
+                db.commit()
+                db.refresh(author)
+            
+            link = PaperAuthorLink(
+                paper_id=paper.id,
+                author_id=author.id,
+                author_order=idx + 1,
+                is_first_author=author_info["is_first_author"],
+                is_corresponding_author=author_info["is_corresponding_author"]
+            )
+            db.add(link)
+        db.commit()
+    
+    logger.info(f"[Papers] 论文创建成功: ID={paper.id}, 标题={paper.title[:30]}")
+    
+    # 触发后台引用同步任务
+    from app.services.citation_sync_service import sync_citations_background
+    from app.config import settings
+    
+    db_url = settings.DATABASE_URL
+    background_tasks.add_task(sync_citations_background, paper.id, db_url)
+    logger.info(f"[Papers] 已触发后台引用同步任务: paper_id={paper.id}")
     
     return ApiResponse(
-        code=200 if result.get("success") else 400,
-        message=result.get("message", "搜索完成"),
-        data=result.get("data")
+        code=201,
+        message="论文创建成功，引用数据正在后台同步中...",
+        data={
+            "id": paper.id,
+            "title": paper.title,
+            "year": paper.year,
+            "venue": paper.venue,
+            "ccf_rank": paper.ccf_rank,
+            "core_rank": paper.core_rank,
+            "authors": normalized_authors,
+            "research_fields": paper_data.research_fields,
+            "confidence": paper_data.confidence
+        }
     )
 
 
@@ -455,19 +670,58 @@ async def update_paper(
 @router.delete("/{paper_id}", response_model=ApiResponse)
 async def delete_paper(paper_id: int, db: Session = Depends(get_db)):
     """
-    删除论文
+    删除论文（物理级彻底删除）
+    
+    删除内容包括：
+    1. 数据库记录（通过 ORM cascade 自动删除关联的 citations, chat_history, author_links）
+    2. 本地 PDF 文件（如果存在）
     """
+    import os
+    
     paper = db.query(Paper).filter(Paper.id == paper_id).first()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
     
-    db.delete(paper)
-    db.commit()
+    # 记录删除信息
+    paper_title = paper.title[:50] if paper.title else f"ID={paper_id}"
+    pdf_path = getattr(paper, 'pdf_path', None)
+    
+    logger.info(f"[Papers] 开始删除论文: {paper_title}")
+    
+    # ========== 物理级删除 PDF 文件 ==========
+    if pdf_path:
+        try:
+            if os.path.exists(pdf_path):
+                os.remove(pdf_path)
+                logger.info(f"[Papers] ✅ PDF 文件已删除: {pdf_path}")
+            else:
+                logger.warning(f"[Papers] ⚠️ PDF 文件不存在: {pdf_path}")
+        except PermissionError:
+            logger.error(f"[Papers] ❌ PDF 文件删除失败（权限不足）: {pdf_path}")
+        except Exception as e:
+            logger.error(f"[Papers] ❌ PDF 文件删除失败: {e}")
+    
+    # ========== 数据库级联删除 ==========
+    # ORM cascade 会自动删除：
+    # - PaperAuthorLink (cascade="all, delete-orphan")
+    # - Citation (cascade="all, delete-orphan")
+    # - ChatHistory (cascade="all, delete-orphan")
+    try:
+        db.delete(paper)
+        db.commit()
+        logger.info(f"[Papers] ✅ 论文数据库记录已删除: {paper_title}")
+    except Exception as e:
+        db.rollback()
+        logger.error(f"[Papers] ❌ 论文删除失败: {e}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
     
     return ApiResponse(
         code=200,
-        message="Paper deleted successfully",
-        data=None
+        message="论文已彻底删除（含关联数据和PDF文件）",
+        data={
+            "deleted_paper_id": paper_id,
+            "deleted_pdf": pdf_path is not None
+        }
     )
 
 
@@ -703,7 +957,7 @@ async def upload_pdf_files(
             if core_rank not in valid_core:
                 core_rank = None
             
-            # 创建论文记录
+            # 创建论文记录 - 全息数据入库
             paper = Paper(
                 title=metadata.get("title") or file.filename.replace('.pdf', '').replace('_', ' '),
                 year=metadata.get("year"),
@@ -712,7 +966,13 @@ async def upload_pdf_files(
                 ccf_rank=ccf_rank,
                 core_rank=core_rank,
                 doi=metadata.get("doi"),
-                citation_count=0
+                citation_count=0,
+                # v5.0.0 全息数据入库
+                authors_list=json.dumps(metadata.get("authors", []), ensure_ascii=False) if metadata.get("authors") else None,
+                research_fields=json.dumps(metadata.get("research_fields", []), ensure_ascii=False) if metadata.get("research_fields") else None,
+                keywords=json.dumps(metadata.get("keywords", []), ensure_ascii=False) if metadata.get("keywords") else None,
+                publisher=metadata.get("publisher"),
+                data_source="pdf_upload",
             )
             db.add(paper)
             db.flush()  # 获取 paper.id

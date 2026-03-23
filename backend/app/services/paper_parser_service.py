@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.models import SystemSettings
 from app.scraper.google_scholar import GoogleScholarScraper
-from app.scraper.semantic_scholar import SemanticScholarScraper
+from app.scraper.semantic_scholar import SemanticScholarScraper, SemanticScholarRateLimitError
 from app.scraper.doi_scraper import DOIScraper, fetch_metadata_by_doi
 from app.services.llm_service import LLMAgentService
 from app.services.ranking_service import verify_ranks, get_ranking_service
@@ -222,9 +222,13 @@ class PaperParserService:
     async def search_paper_by_title(self, title: str) -> Optional[Dict[str, Any]]:
         """
         通过标题搜索论文，获取基础信息
-        优先使用 Semantic Scholar（免费），回退到 SerpApi
+        
+        v5.0.1 更新：Fail-Fast 极速降级机制
+        - Semantic Scholar 429/403 时立即降级到 SerpApi
+        - 零重试等待，无阻塞切换
         """
         # 先尝试 Semantic Scholar（免费）
+        should_fallback = False
         try:
             semantic_scholar = SemanticScholarScraper(
                 api_key=self.semantic_scholar_key
@@ -248,12 +252,18 @@ class PaperParserService:
                         "url": best_match.get("url"),
                         "doi": best_match.get("externalIds", {}).get("DOI"),
                     }
+        except SemanticScholarRateLimitError as e:
+            # 🚨 Fail-Fast: 429/403 立即降级，不重试！
+            logger.warning(f"[PaperParser] ⚡ Semantic Scholar 速率限制，立即降级到 SerpApi: {e}")
+            should_fallback = True
         except Exception as e:
             logger.warning(f"[PaperParser] Semantic Scholar 搜索失败: {e}")
+            should_fallback = True
         
-        # 回退到 SerpApi
-        if self.serpapi_key:
+        # 回退到 SerpApi（立即降级或普通失败）
+        if should_fallback and self.serpapi_key:
             try:
+                logger.info(f"[PaperParser] 🔄 降级到 SerpApi 搜索...")
                 google_scholar = GoogleScholarScraper(api_key=self.serpapi_key)
                 results = await google_scholar.search_papers(title, max_results=5)
                 
@@ -398,8 +408,20 @@ CCF 评级参考（计算机领域常见会议）：
         if paper_info.get("venue"):
             info_parts.append(f"发表场所: {paper_info['venue']}")
         if paper_info.get("authors"):
-            authors_str = ", ".join(paper_info["authors"][:10])
-            info_parts.append(f"作者: {authors_str}")
+            # 安全处理 authors 字段 - 可能是 dict 列表或字符串列表
+            raw_authors = paper_info["authors"]
+            if isinstance(raw_authors, list):
+                author_names = []
+                for a in raw_authors[:10]:
+                    if isinstance(a, dict):
+                        author_names.append(a.get("name", ""))
+                    elif isinstance(a, str):
+                        author_names.append(a)
+                authors_str = ", ".join([a for a in author_names if a])
+                if authors_str:
+                    info_parts.append(f"作者: {authors_str}")
+            elif isinstance(raw_authors, str):
+                info_parts.append(f"作者: {raw_authors}")
         if paper_info.get("abstract"):
             # 截取摘要前500字符
             abstract = paper_info["abstract"][:500]
@@ -410,16 +432,24 @@ CCF 评级参考（计算机领域常见会议）：
         return "\n".join(info_parts) + "\n\n请提取并补全论文元数据（JSON格式）："
     
     def _build_basic_metadata(
-        self, 
-        paper_info: Dict[str, Any], 
+        self,
+        paper_info: Dict[str, Any],
         original_title: str
     ) -> Dict[str, Any]:
         """构建基础元数据（无 LLM 时使用）"""
+        venue = paper_info.get("venue")
+        if venue:
+            venue = self._purify_venue(venue)
+        
+        # 防弹处理 authors - 确保返回统一格式
+        authors_raw = paper_info.get("authors", [])
+        authors = self._normalize_authors(authors_raw)
+        
         return {
             "title": paper_info.get("title") or original_title,
             "year": paper_info.get("year"),
-            "venue": paper_info.get("venue"),
-            "authors": paper_info.get("authors", []),
+            "venue": venue,
+            "authors": authors,
             "abstract": paper_info.get("abstract"),
             "doi": paper_info.get("doi"),
             "ccf_rank": None,
@@ -429,6 +459,131 @@ CCF 评级参考（计算机领域常见会议）：
             "source": paper_info.get("source"),
             "citation_count": paper_info.get("citation_count", 0),
         }
+    
+    def _normalize_authors(self, authors_raw: Any) -> List[Dict[str, Any]]:
+        """
+        防弹的作者列表规范化
+        
+        处理各种可能的输入格式：
+        - List[Dict]: [{"name": "xxx", ...}, ...]
+        - List[str]: ["Author A", "Author B"]
+        - str: "Author A, Author B" 或 "Author A; Author B"
+        - None 或其他: 返回空列表
+        
+        Returns:
+            统一格式: [{"name": "xxx", "is_first_author": bool, "is_corresponding_author": bool}, ...]
+        """
+        authors = []
+        
+        if not authors_raw:
+            return authors
+        
+        if isinstance(authors_raw, list):
+            for idx, a in enumerate(authors_raw):
+                if isinstance(a, dict):
+                    # 已经是字典格式
+                    name = a.get("name", "")
+                    if name and isinstance(name, str):
+                        authors.append({
+                            "name": name.strip(),
+                            "is_first_author": a.get("is_first_author", idx == 0),
+                            "is_corresponding_author": a.get("is_corresponding_author", False)
+                        })
+                elif isinstance(a, str) and a.strip():
+                    # 字符串格式
+                    authors.append({
+                        "name": a.strip(),
+                        "is_first_author": idx == 0,
+                        "is_corresponding_author": False
+                    })
+        
+        elif isinstance(authors_raw, str) and authors_raw.strip():
+            # 逗号或分号分隔的字符串
+            import re
+            names = re.split(r'[,;]', authors_raw)
+            for idx, name in enumerate(names):
+                name = name.strip()
+                if name:
+                    authors.append({
+                        "name": name,
+                        "is_first_author": idx == 0,
+                        "is_corresponding_author": False
+                    })
+        
+        return authors
+    
+    def _purify_venue(self, venue: str) -> str:
+        """
+        暴力提纯 Venue 字段
+        
+        清除 SerpApi 返回的垃圾字段，如：
+        - "2023•dl.acm.org"
+        - "2024•arxiv.org"
+        - 带有 URL 的无效 venue
+        """
+        if not venue:
+            return venue
+        
+        original = venue
+        
+        # 1. 如果包含 URL 或域名，尝试提取有意义的部分
+        if any(domain in venue.lower() for domain in ['.org', '.com', '.edu', 'http', 'www.']):
+            # 尝试从 "2023•dl.acm.org" 格式中提取年份后的部分
+            if '•' in venue:
+                parts = venue.split('•')
+                if len(parts) == 2:
+                    # 检查是否是 "年份•域名" 格式
+                    year_part = parts[0].strip()
+                    domain_part = parts[1].strip()
+                    
+                    # 如果域名部分是已知的出版商域名，尝试推断 venue
+                    known_publishers = {
+                        'dl.acm.org': 'ACM',
+                        'dl.acm.org/citation.cfm': 'ACM',
+                        'arxiv.org': 'arXiv',
+                        'ieeexplore.ieee.org': 'IEEE',
+                        'link.springer.com': 'Springer',
+                        'springer.com': 'Springer',
+                        'sciencedirect.com': 'Elsevier',
+                        'dl.google.com': 'Google Scholar',
+                        'scholar.google.com': 'Google Scholar',
+                    }
+                    
+                    for domain_key, publisher in known_publishers.items():
+                        if domain_key in domain_part.lower():
+                            logger.warning(f"[PaperParser] ⚠️ Venue 提纯: '{original}' -> '{publisher}' (从域名推断)")
+                            return publisher
+                    
+                    # 无法推断，返回空
+                    logger.warning(f"[PaperParser] ⚠️ Venue 提纯失败: '{original}' - 无法从域名推断 venue")
+                    return ""
+            
+            # 包含 URL 但不是上述格式，尝试移除 URL 部分
+            import re
+            # 移除 URL
+            venue = re.sub(r'https?://[^\s]+', '', venue)
+            venue = re.sub(r'www\.[^\s]+', '', venue)
+            venue = venue.strip(' •,;:')
+            
+            if venue:
+                logger.info(f"[PaperParser] Venue 提纯: '{original}' -> '{venue}'")
+                return venue
+            else:
+                logger.warning(f"[PaperParser] ⚠️ Venue 提纯失败: '{original}' - 仅包含 URL")
+                return ""
+        
+        # 2. 移除年份前缀/后缀
+        import re
+        venue = re.sub(r'^\d{4}\s*[-–—•]\s*', '', venue)  # "2024 - Conference" -> "Conference"
+        venue = re.sub(r'\s*[-–—•]\s*\d{4}$', '', venue)  # "Conference - 2024" -> "Conference"
+        
+        # 3. 移除特殊字符
+        venue = venue.strip(' •,;:')
+        
+        if venue != original:
+            logger.info(f"[PaperParser] Venue 提纯: '{original}' -> '{venue}'")
+        
+        return venue
     
     def _merge_metadata(
         self,
@@ -465,19 +620,24 @@ CCF 评级参考（计算机领域常见会议）：
             paper_info.get("year")
         )
         
-        # 合并期刊/会议
+        # 合并期刊/会议 - 并进行暴力清洗
         venue = (
             doi_meta.get("venue") or
             llm_metadata.get("venue") or
             paper_info.get("venue")
         )
         
-        # 合并作者列表
-        authors = (
+        # Venue 暴力提纯 - 清除垃圾字段
+        if venue:
+            venue = self._purify_venue(venue)
+        
+        # 合并作者列表 - 使用防弹规范化方法
+        authors_raw = (
             doi_meta.get("authors") or
             llm_metadata.get("authors") or
             paper_info.get("authors", [])
         )
+        authors = self._normalize_authors(authors_raw)
         
         # 合并摘要
         abstract = (
@@ -527,8 +687,9 @@ CCF 评级参考（计算机领域常见会议）：
         完整的论文解析流程
         支持多种输入格式：标题、DOI、arXiv ID、URL
         
-        v4.2 更新：
+        v4.3 更新：
         - DOI 输入时优先使用 DOI 直连抓取官方元数据
+        - 标题搜索时也会尝试获取 DOI 并直连抓取
         - 所有输入都会进行 CCF/CORE 本地字典校验
         
         Args:
@@ -537,23 +698,26 @@ CCF 评级参考（计算机领域常见会议）：
         Returns:
             解析结果字典
         """
-        logger.info(f"[PaperParser] 开始解析: {query[:80] if len(query) > 80 else query}")
+        logger.info(f"[PaperParser] 🚀 开始解析: {query[:80] if len(query) > 80 else query}")
         
         # Step 1: 检测输入类型
         input_type, normalized_value = self.detect_input_type(query)
-        logger.info(f"[PaperParser] 检测到输入类型: {input_type}")
+        logger.info(f"[PaperParser] 📝 检测到输入类型: {input_type}")
         
-        # Step 2: DOI 直连抓取（仅当输入为 DOI 时）
+        # Step 2: DOI 直连抓取（当输入为 DOI 时）
         doi_metadata = None
         if input_type == InputType.DOI:
             try:
-                logger.info(f"[PaperParser] 尝试 DOI 直连抓取: {normalized_value}")
+                logger.info(f"[PaperParser] 🔗 尝试 DOI 直连抓取: {normalized_value}")
                 doi_result = await fetch_metadata_by_doi(normalized_value, timeout=20)
                 if doi_result.get("success") and doi_result.get("data"):
                     doi_metadata = doi_result["data"]
-                    logger.info(f"[PaperParser] DOI 直连抓取成功: {doi_metadata.get('title', 'N/A')}")
+                    logger.info(f"[PaperParser] ✅ DOI 直连抓取成功: {doi_metadata.get('title', 'N/A')}")
+                else:
+                    error_detail = doi_result.get("error_detail", doi_result.get("error", "未知错误"))
+                    logger.warning(f"[PaperParser] ⚠️ DOI 直连抓取失败: {error_detail}")
             except Exception as e:
-                logger.warning(f"[PaperParser] DOI 直连抓取失败: {e}")
+                logger.warning(f"[PaperParser] ⚠️ DOI 直连抓取异常: {e}")
                 # 不影响后续流程，继续使用其他方式
         
         # Step 3: 根据类型搜索论文
@@ -571,6 +735,22 @@ CCF 评级参考（计算机领域常见会议）：
         else:
             # 默认按标题搜索
             paper_info = await self.search_paper_by_title(normalized_value)
+        
+        # Step 3.5: 【新增】如果标题搜索拿到了 DOI，尝试 DOI 直连抓取
+        if paper_info and not doi_metadata:
+            paper_doi = paper_info.get("doi")
+            if paper_doi:
+                logger.info(f"[PaperParser] 🔗 从搜索结果获取到 DOI: {paper_doi}，尝试直连抓取")
+                try:
+                    doi_result = await fetch_metadata_by_doi(paper_doi, timeout=20)
+                    if doi_result.get("success") and doi_result.get("data"):
+                        doi_metadata = doi_result["data"]
+                        logger.info(f"[PaperParser] ✅ DOI 直连抓取成功（从标题搜索）: {doi_metadata.get('title', 'N/A')}")
+                    else:
+                        error_detail = doi_result.get("error_detail", doi_result.get("error", "未知错误"))
+                        logger.warning(f"[PaperParser] ⚠️ [DOIScraper] 校园网直连提取失败，原因: {error_detail}")
+                except Exception as e:
+                    logger.warning(f"[PaperParser] ⚠️ [DOIScraper] 校园网直连提取失败，原因: {e}")
         
         if not paper_info:
             # 没找到，但如果有 DOI 元数据，仍然可以创建

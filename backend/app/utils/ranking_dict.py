@@ -56,6 +56,7 @@ CCF_DICT = {
             'BDA', 'DaWaK',
             'CloudCom', 'UCC', 'GLOBECOM', 'ICC', 'VTC',
             'TrustCom', 'ISC', 'ICICS',
+            'RTNS',  # Real-Time and Network Systems
             'CAD/Graphics', 'CGI', 'SGP',
             # 理论
             'COCOON', 'ISAAC', 'FSTTCS', 'TAMC',
@@ -416,6 +417,11 @@ VENUE_ALIASES = {
     'International Conference on Theory and Applications of Satisfiability Testing': 'SAT',
     'SAT Conference': 'SAT',
     
+    # RTNS (Real-Time and Network Systems) - CCF-C
+    'Real-Time and Network Systems': 'RTNS',
+    'International Conference on Real-Time and Network Systems': 'RTNS',
+    'RTNS Conference': 'RTNS',
+    
     # ==================== 期刊别名 ====================
     # TPAMI
     'IEEE Transactions on Pattern Analysis and Machine Intelligence': 'TPAMI',
@@ -458,6 +464,12 @@ VENUE_ALIASES = {
     'IEEE TSE': 'TSE',
     'Software Engineering': 'TSE',
     'IEEE Trans. Software Eng.': 'TSE',
+    
+    # TC (IEEE Transactions on Computers) - CCF-A
+    'IEEE Transactions on Computers': 'TC',
+    'IEEE TC': 'TC',
+    'IEEE Trans. Comput.': 'TC',
+    'Transactions on Computers': 'TC',
     
     # TOIS
     'ACM Transactions on Information Systems': 'TOIS',
@@ -569,15 +581,17 @@ class CCFDict:
     
     def _normalize(self, venue: str) -> str:
         """
-        暴力标准化期刊/会议名
+        极简标准化期刊/会议名
+        
+        v5.0.1 修复：删除单词黑名单，只保留最基本的清洗
         
         清洗策略：
         1. 转小写
-        2. 移除所有标点符号（保留字母数字）
-        3. 移除常见前缀
-        4. 移除年份后缀
-        5. 移除罗马数字
-        6. 移除 edition/vol 等版本信息
+        2. 移除年份后缀
+        3. 移除特殊标点（保留字母、数字、空格）
+        4. 规范化空格
+        
+        ⚠️ 红线：绝不删除 "IEEE", "ACM", "Transactions", "Journal" 等核心关键词！
         """
         if not venue:
             return ''
@@ -587,42 +601,26 @@ class CCFDict:
         # 1. 转小写
         venue = venue.lower().strip()
         
-        # 2. 移除常见前缀（暴力清洗）
-        prefixes_to_remove = [
-            'proceedings of ', 'proc. ', 'proc of ', 'proceedings ',
-            'ieee ', 'acm ', 'springer ', 'elsevier ',
-            'international conference on ', 'int. conf. ', 'int conf on ', 'international conf. on ',
-            'international workshop on ', 'int. workshop ', 'int workshop on ',
-            'international symposium on ', 'int. symp. ', 'int symp on ',
-            'international journal of ', 'int. j. ', 'int j ',
-            'journal of ', 'j. ', 'journal ',
-            'transactions on ', 'trans. ', 'trans on ',
-            'conference on ', 'conf. ', 'conf on ',
-            'workshop on ', 'workshop ',
-            'symposium on ', 'symp. ', 'symp on ',
-            'annual ', 'th ', 'st ', 'nd ', 'rd ',
-        ]
-        for prefix in prefixes_to_remove:
-            if venue.startswith(prefix):
-                venue = venue[len(prefix):]
-        
-        # 3. 移除年份后缀（各种格式）
+        # 2. 移除年份后缀（各种格式）
         venue = re.sub(r'\s*\d{4}$', '', venue)  # 2024
         venue = re.sub(r"\s*['']\d{2}$", '', venue)  # '24
         venue = re.sub(r'\s*\(\d{4}\)$', '', venue)  # (2024)
         venue = re.sub(r'\s*-\s*\d{4}$', '', venue)  # -2024
         
-        # 4. 移除罗马数字年份
+        # 3. 移除罗马数字年份
         venue = re.sub(r'\s*[ivxlc]+$', '', venue)  # XXIV
         
-        # 5. 移除版本信息
+        # 4. 移除版本信息
         venue = re.sub(r'\s*(th|st|nd|rd)\s*(annual|international|conference|edition)?', '', venue)
         venue = re.sub(r'\s*vol\.?\s*\d+', '', venue)
         venue = re.sub(r'\s*no\.?\s*\d+', '', venue)
         venue = re.sub(r'\s*pp\.?\s*\d+[-–]\d+', '', venue)
         
-        # 6. 移除所有非字母数字字符
-        venue = re.sub(r'[^a-z0-9]', '', venue)
+        # 5. 只移除特殊标点，保留字母、数字、空格（关键！不删除任何单词）
+        venue = re.sub(r'[^a-z0-9\s]', '', venue)
+        
+        # 6. 规范化空格（多个空格变一个）
+        venue = re.sub(r'\s+', ' ', venue).strip()
         
         # 日志输出（调试用）
         normalized = venue.strip()

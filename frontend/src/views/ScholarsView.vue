@@ -135,13 +135,19 @@
         </p>
 
         <!-- 统计 -->
-        <div class="mt-4 flex items-center text-sm text-gray-500">
+        <div class="mt-4 flex items-center justify-between text-sm text-gray-500">
           <span class="flex items-center">
             <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
             </svg>
             {{ scholar.paper_count || 0 }} 篇论文
           </span>
+          <button
+            @click="viewScholarPapers(scholar)"
+            class="text-indigo-600 hover:text-indigo-700 font-medium"
+          >
+            查看论文 →
+          </button>
         </div>
       </div>
 
@@ -327,12 +333,98 @@
         </div>
       </div>
     </div>
+
+    <!-- 学者论文弹窗 -->
+    <div v-if="showPapersModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl mx-4 max-h-[80vh] overflow-hidden flex flex-col">
+        <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+          <h3 class="text-lg font-semibold text-gray-900">
+            📚 {{ selectedScholar?.name }} 的论文列表
+          </h3>
+          <button @click="closePapersModal" class="text-gray-400 hover:text-gray-600">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="p-6 overflow-y-auto flex-1">
+          <!-- 加载中 -->
+          <div v-if="loadingPapers" class="flex justify-center items-center py-12">
+            <svg class="animate-spin h-8 w-8 text-indigo-600" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+          </div>
+          
+          <!-- 论文列表 -->
+          <div v-else-if="scholarPapers.length > 0" class="space-y-4">
+            <div
+              v-for="paper in scholarPapers"
+              :key="paper.id"
+              class="p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              <div class="flex items-start justify-between">
+                <div class="flex-1">
+                  <h4 class="font-medium text-gray-900 line-clamp-2">{{ paper.title }}</h4>
+                  <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-500">
+                    <span v-if="paper.year" class="flex items-center">
+                      <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                      </svg>
+                      {{ paper.year }}
+                    </span>
+                    <span v-if="paper.venue" class="flex items-center">
+                      <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"></path>
+                      </svg>
+                      {{ paper.venue }}
+                    </span>
+                    <span v-if="paper.citation_count" class="flex items-center">
+                      <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                      </svg>
+                      {{ paper.citation_count }} 引用
+                    </span>
+                  </div>
+                </div>
+                <div class="flex gap-2 ml-4">
+                  <span v-if="paper.ccf_rank" :class="getCcfRankColor(paper.ccf_rank)" class="px-2 py-1 text-xs font-medium rounded">
+                    CCF {{ paper.ccf_rank }}
+                  </span>
+                  <span v-if="paper.core_rank" class="px-2 py-1 text-xs font-medium rounded bg-blue-100 text-blue-700">
+                    CORE {{ paper.core_rank }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 空状态 -->
+          <div v-else class="text-center py-12">
+            <svg class="w-16 h-16 mx-auto text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+            </svg>
+            <p class="mt-4 text-gray-500">暂无论文数据</p>
+            <p class="mt-1 text-sm text-gray-400">该学者的论文尚未录入系统</p>
+          </div>
+        </div>
+        <div class="px-6 py-4 border-t border-gray-200 flex justify-between items-center">
+          <span class="text-sm text-gray-500">共 {{ scholarPapers.length }} 篇论文</span>
+          <button
+            @click="closePapersModal"
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted, computed } from 'vue'
-import { getScholars, createScholar, updateScholar, deleteScholar as apiDeleteScholar, getTags, createTag as apiCreateTag, deleteTag as apiDeleteTag } from '../api'
+import { getScholars, createScholar, updateScholar, deleteScholar as apiDeleteScholar, getTags, createTag as apiCreateTag, deleteTag as apiDeleteTag, getPapers } from '../api'
 
 const loading = ref(true)
 const scholars = ref([])
@@ -348,6 +440,12 @@ const selectedTagId = ref(null)
 const showAddModal = ref(false)
 const showTagModal = ref(false)
 const editingScholar = ref(null)
+
+// 学者论文弹窗状态
+const showPapersModal = ref(false)
+const selectedScholar = ref(null)
+const scholarPapers = ref([])
+const loadingPapers = ref(false)
 
 // 表单数据
 const formData = ref({
@@ -517,6 +615,43 @@ const deleteTag = async (id) => {
   } catch (error) {
     console.error('Failed to delete tag:', error)
   }
+}
+
+// 查看学者论文
+const viewScholarPapers = async (scholar) => {
+  selectedScholar.value = scholar
+  showPapersModal.value = true
+  loadingPapers.value = true
+  scholarPapers.value = []
+  
+  try {
+    const response = await getPapers({ author_name: scholar.name, page: 1, page_size: 50 })
+    if (response.code === 200 && response.data) {
+      scholarPapers.value = response.data.papers || []
+    }
+  } catch (error) {
+    console.error('Failed to load scholar papers:', error)
+  } finally {
+    loadingPapers.value = false
+  }
+}
+
+// 关闭论文弹窗
+const closePapersModal = () => {
+  showPapersModal.value = false
+  selectedScholar.value = null
+  scholarPapers.value = []
+}
+
+// 获取CCF等级颜色
+const getCcfRankColor = (rank) => {
+  if (!rank) return 'bg-gray-100 text-gray-600'
+  const colors = {
+    'A': 'bg-red-100 text-red-700',
+    'B': 'bg-orange-100 text-orange-700',
+    'C': 'bg-yellow-100 text-yellow-700'
+  }
+  return colors[rank] || 'bg-gray-100 text-gray-600'
 }
 
 onMounted(() => {

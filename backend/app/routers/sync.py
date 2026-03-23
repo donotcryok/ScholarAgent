@@ -244,7 +244,7 @@ async def sync_from_scholar(
     )
 
 
-@router.post("/scholar/search", response_model=ApiResponse)
+@router.get("/scholar/search", response_model=ApiResponse)
 async def search_papers(
     query: str = Query(..., description="搜索关键词"),
     max_results: int = Query(10, ge=1, le=20, description="最大结果数"),

@@ -499,3 +499,228 @@ async def remove_tag_from_scholar(
         message="Tag removed from scholar successfully",
         data={"scholar_id": scholar_id, "tag_id": tag_id}
     )
+
+
+# ============== 学者洞察引擎（本地数据库模式） ==============
+
+import logging
+from sqlalchemy import func, desc, or_
+from app.models.models import Paper, Author, PaperAuthorLink
+from app.services.llm_service import LLMAgentService
+
+logger = logging.getLogger(__name__)
+
+
+@router.get("/insights", response_model=ApiResponse)
+async def get_scholar_insights(
+    name: str = Query(..., description="学者姓名"),
+    db: Session = Depends(get_db)
+):
+    """
+    学者 Agent 深度洞察引擎（本地数据库模式）
+    
+    数据来源：
+    1. 从本地数据库查询该学者的所有论文
+    2. 按引用数排序，取 top 5 代表作
+    3. GLM-5 大模型分析研究方向、关键词、综合评价
+    
+    Args:
+        name: 学者姓名
+        
+    Returns:
+        {
+            "papers": [5篇代表作简述],
+            "research_fields": ["方向1", "方向2"],
+            "keywords": ["词1", "词2"],
+            "summary": "综合评价",
+            "source": "local_db"
+        }
+    """
+    logger.info(f"[ScholarInsights] 🔍 开始分析学者（本地模式）: {name}")
+    
+    try:
+        # 步骤 A: 从本地数据库查询学者论文
+        # 1. 先尝试精确匹配作者名
+        author = db.query(Author).filter(Author.name == name).first()
+        
+        # 2. 如果精确匹配失败，尝试模糊匹配
+        if not author:
+            author = db.query(Author).filter(
+                or_(
+                    Author.name == name,
+                    Author.name.ilike(f"%{name}%"),
+                    Author.name.ilike(f"{name}%")
+                )
+            ).first()
+        
+        papers = []
+        
+        if author:
+            logger.info(f"[ScholarInsights] 👤 找到作者记录: {author.name} (ID: {author.id})")
+            
+            # 查询该作者的所有论文，按引用数排序
+            paper_links = db.query(PaperAuthorLink).filter(
+                PaperAuthorLink.author_id == author.id
+            ).join(Paper).order_by(desc(Paper.citation_count)).limit(10).all()
+            
+            for link in paper_links:
+                paper = link.paper
+                papers.append({
+                    "title": paper.title,
+                    "year": paper.year,
+                    "citation_count": paper.citation_count or 0,
+                    "venue": paper.venue,
+                    "ccf_rank": paper.ccf_rank,
+                    "abstract": paper.abstract[:300] if paper.abstract else None,
+                    "doi": paper.doi,
+                    "is_first_author": link.is_first_author,
+                    "is_corresponding_author": link.is_corresponding_author
+                })
+        
+        # 3. 如果作者表没找到，尝试从论文的 authors_list JSON 字段搜索
+        if not papers:
+            logger.info(f"[ScholarInsights] 📄 从论文作者列表搜索: {name}")
+            
+            # 使用 JSON 字段模糊匹配
+            papers_from_json = db.query(Paper).filter(
+                Paper.authors_list.ilike(f'%{name}%')
+            ).order_by(desc(Paper.citation_count)).limit(10).all()
+            
+            for paper in papers_from_json:
+                # 解析 authors_list 检查是否真的包含该作者
+                import json
+                try:
+                    authors_list = json.loads(paper.authors_list) if paper.authors_list else []
+                    author_names = [a.get("name", a) if isinstance(a, dict) else a for a in authors_list]
+                    
+                    # 检查是否有匹配的作者名
+                    matched = any(name.lower() in an.lower() or an.lower() in name.lower()
+                                  for an in author_names)
+                    
+                    if matched:
+                        papers.append({
+                            "title": paper.title,
+                            "year": paper.year,
+                            "citation_count": paper.citation_count or 0,
+                            "venue": paper.venue,
+                            "ccf_rank": paper.ccf_rank,
+                            "abstract": paper.abstract[:300] if paper.abstract else None,
+                            "doi": paper.doi,
+                            "is_first_author": None,
+                            "is_corresponding_author": None
+                        })
+                except (json.JSONDecodeError, TypeError):
+                    pass
+        
+        if not papers:
+            logger.warning(f"[ScholarInsights] ⚠️ 本地数据库未找到学者 '{name}' 的论文")
+            return ApiResponse(
+                code=200,
+                message="本地数据库未找到该学者的论文数据",
+                data={
+                    "papers": [],
+                    "research_fields": [],
+                    "keywords": [],
+                    "summary": f"本地数据库中未找到 '{name}' 的论文数据。请先通过论文录入功能添加该学者的论文，或检查姓名拼写是否正确。",
+                    "source": "local_db",
+                    "scholar_name": name,
+                    "papers_count": 0
+                }
+            )
+        
+        logger.info(f"[ScholarInsights] 📚 找到 {len(papers)} 篇论文")
+        
+        # 步骤 B: 组装 prompt 发送给 GLM-5
+        papers_info = []
+        for i, paper in enumerate(papers[:5], 1):  # 只取 top 5
+            ccf_info = f" [CCF-{paper.get('ccf_rank')}]" if paper.get('ccf_rank') else ""
+            papers_info.append(f"""
+{i}. 标题: {paper.get('title', '未知')}
+   年份: {paper.get('year', '未知')}
+   引用数: {paper.get('citation_count', 0)}
+   发表场所: {paper.get('venue', '未知')}{ccf_info}
+   摘要: {paper.get('abstract', '无摘要')[:200] if paper.get('abstract') else '无摘要'}...
+""")
+        
+        prompt = f"""你是一位资深的学术研究分析师。请根据以下学者 {name} 在本地数据库中的代表作，分析其研究方向和学术影响力。
+
+学者的代表作（按引用数排序）:
+{''.join(papers_info)}
+
+请以 JSON 格式返回分析结果，格式如下：
+{{
+    "papers": [
+        {{"title": "论文标题", "brief": "一句话简述该论文的核心贡献"}}
+    ],
+    "research_fields": ["研究方向1", "研究方向2"],
+    "keywords": ["关键词1", "关键词2", "关键词3"],
+    "summary": "对该学者学术影响力的综合评价（100-200字）"
+}}
+
+注意：
+1. papers 数组包含上述论文的简述
+2. research_fields 提炼2-4个主要研究方向
+3. keywords 提炼3-5个核心关键词
+4. summary 给出专业、客观的综合评价
+
+请只返回 JSON，不要有其他文字。"""
+
+        # 步骤 C: 调用 GLM-5
+        llm_service = LLMAgentService()
+        try:
+            import json
+            import re
+            
+            response = await llm_service.client.chat.completions.create(
+                model=llm_service.glm_model,
+                messages=[
+                    {"role": "system", "content": "你是一位专业的学术研究分析师，擅长分析学者的研究方向和学术影响力。"},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.7,
+                max_tokens=1500
+            )
+            
+            content = response.choices[0].message.content
+            logger.info(f"[ScholarInsights] 🤖 GLM-5 响应: {content[:200]}...")
+            
+            # 提取 JSON
+            json_match = re.search(r'\{[\s\S]*\}', content)
+            if json_match:
+                result = json.loads(json_match.group())
+            else:
+                result = {
+                    "papers": [{"title": p.get("title", ""), "brief": "无法解析"} for p in papers[:5]],
+                    "research_fields": [],
+                    "keywords": [],
+                    "summary": content
+                }
+                
+        except Exception as e:
+            logger.error(f"[ScholarInsights] ❌ GLM-5 调用失败: {e}")
+            result = {
+                "papers": [{"title": p.get("title", ""), "brief": "AI 分析暂不可用"} for p in papers[:5]],
+                "research_fields": [],
+                "keywords": [],
+                "summary": f"基于 {len(papers)} 篇代表作的自动分析暂不可用，请稍后重试。"
+            }
+        
+        logger.info(f"[ScholarInsights] ✅ 分析完成: {name}")
+        
+        return ApiResponse(
+            code=200,
+            message="success",
+            data={
+                "scholar_name": name,
+                "papers_count": len(papers),
+                "source": "local_db",
+                **result
+            }
+        )
+        
+    except Exception as e:
+        logger.error(f"[ScholarInsights] ❌ 分析失败: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"学者洞察分析失败: {str(e)}"
+        )

@@ -20,6 +20,15 @@ class SemanticScholarError(Exception):
     pass
 
 
+class SemanticScholarRateLimitError(SemanticScholarError):
+    """
+    Semantic Scholar 速率限制错误 (429/403)
+    
+    ⚠️ 关键：此错误表示需要立即降级到 SerpApi，不应重试！
+    """
+    pass
+
+
 class SemanticScholarScraper:
     """Semantic Scholar API 爬虫 - 免费"""
     
@@ -80,9 +89,16 @@ class SemanticScholarScraper:
                 return response.json()
                 
             except httpx.HTTPStatusError as e:
+                status_code = e.response.status_code if e.response else 0
                 error_text = e.response.text if e.response else "Unknown error"
-                logger.error(f"HTTP error from Semantic Scholar: {e.response.status_code} - {error_text}")
-                raise SemanticScholarError(f"HTTP {e.response.status_code}: {error_text}")
+                
+                # 🚨 Fail-Fast: 429/403 立即抛出 RateLimitError，不重试！
+                if status_code in (429, 403):
+                    logger.warning(f"⚠️ Semantic Scholar rate limited ({status_code}), should fallback to SerpApi immediately!")
+                    raise SemanticScholarRateLimitError(f"Rate limited ({status_code}): {error_text}")
+                
+                logger.error(f"HTTP error from Semantic Scholar: {status_code} - {error_text}")
+                raise SemanticScholarError(f"HTTP {status_code}: {error_text}")
     
     async def search_papers(self, query: str, max_results: int = 20) -> List[Dict[str, Any]]:
         """

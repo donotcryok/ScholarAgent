@@ -51,6 +51,12 @@ class Paper(Base):
     research_fields = Column(Text, nullable=True, comment="研究领域标签，JSON格式")
     auto_rank_confidence = Column(Integer, nullable=True, comment="自动评级置信度 0-100")
     source_url = Column(String(500), nullable=True, comment="论文来源URL")
+    # v5.0.0 新增字段
+    pdf_path = Column(String(500), nullable=True, comment="本地PDF文件路径")
+    s2_paper_id = Column(String(100), nullable=True, comment="Semantic Scholar Paper ID")
+    publisher = Column(String(200), nullable=True, comment="出版商")
+    keywords = Column(Text, nullable=True, comment="关键词列表，JSON格式")
+    data_source = Column(String(50), nullable=True, comment="数据来源: semantic_scholar/doi_scraper/llm")
     created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
     

@@ -268,11 +268,11 @@
       >
         <div class="p-5">
           <!-- 卡片头部：标题 + 操作按钮 -->
-          <div class="flex justify-between items-start gap-4 mb-3">
+          <div class="flex justify-between items-start gap-4 mb-2">
             <!-- 标题区域 -->
             <div class="flex-1 min-w-0">
               <h3
-                class="text-lg font-bold text-indigo-900 hover:text-indigo-600 cursor-pointer transition-colors line-clamp-2 leading-relaxed"
+                class="text-xl font-semibold text-indigo-800 hover:text-indigo-600 cursor-pointer transition-colors line-clamp-2 break-words leading-snug"
                 :title="paper.title"
                 @click="viewCitations(paper.id)"
               >
@@ -357,12 +357,13 @@
                 <span class="mr-1">✉️</span>
                 Corr
               </span>
-              <!-- 作者名称 - 可点击添加到学者库 -->
+              <!-- 作者名称 - 左键跳转学者库，右键上下文菜单 -->
               <span
-                class="text-sm text-gray-600 cursor-pointer hover:text-indigo-600 hover:underline transition-colors"
+                class="text-sm text-gray-600 cursor-pointer hover:text-indigo-600 hover:underline transition-colors relative"
                 :class="author.is_big_shot ? 'text-amber-600 font-semibold' : ''"
-                :title="author.is_big_shot ? author.honors?.join(', ') : '点击添加到学者库'"
-                @click.stop="handleAddAuthorToScholars(author, paper)"
+                :title="author.is_big_shot ? author.honors?.join(', ') : '左键：跳转学者库 | 右键：更多操作'"
+                @click.left.stop="handleAuthorLeftClick(author)"
+                @contextmenu.prevent.stop="handleAuthorRightClick($event, author, paper)"
               >
                 {{ author.is_big_shot ? '⭐ ' : '' }}{{ author.name }}
               </span>
@@ -413,6 +414,13 @@
                 class="inline-flex items-center px-2.5 py-1 text-xs font-bold rounded-full border-2"
               >
                 CCF {{ paper.ccf_rank }}
+              </span>
+              <!-- CCF 未定级兜底 -->
+              <span
+                v-else
+                class="inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full border border-gray-300 text-gray-500 bg-gray-50"
+              >
+                CCF 未定级
               </span>
 
               <!-- CORE 评级镂空标签 -->
@@ -826,13 +834,226 @@
       </div>
     </div>
     </div>
+    
+    <!-- 作者右键上下文菜单 -->
+    <div
+      v-if="showContextMenu"
+      class="fixed z-50 bg-white rounded-lg shadow-xl border border-gray-200 py-2 min-w-[200px]"
+      :style="{ left: contextMenuX + 'px', top: contextMenuY + 'px' }"
+      @click.stop
+    >
+      <div class="px-3 py-2 text-sm font-semibold text-gray-700 border-b border-gray-100">
+        {{ contextMenuAuthor?.name }}
+      </div>
+      
+      <!-- 添加到学者库 -->
+      <button
+        class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center gap-2"
+        @click="handleContextAddToScholars"
+      >
+        <span>➕</span>
+        <span>添加到学者追踪库</span>
+      </button>
+      
+      <!-- 搜索最新论文 -->
+      <button
+        class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center gap-2"
+        @click="handleContextSearchPapers"
+      >
+        <span>🔍</span>
+        <span>搜索最新论文 (Top 10)</span>
+      </button>
+      
+      <!-- 深度分析该学者 (基于本地库) -->
+      <button
+        class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center gap-2"
+        @click="handleContextScholarInsights"
+      >
+        <span>🤖</span>
+        <span>深度分析该学者 (基于本地库)</span>
+      </button>
+      
+      <!-- 跳转学者库 -->
+      <button
+        class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center gap-2"
+        @click="handleContextGoToScholars"
+      >
+        <span>📚</span>
+        <span>查看学者库</span>
+      </button>
+    </div>
+    
+    <!-- 学者论文搜索结果弹窗 -->
+    <div
+      v-if="showScholarPapersModal"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      @click="showScholarPapersModal = false"
+    >
+      <div
+        class="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden"
+        @click.stop
+      >
+        <div class="p-4 border-b border-gray-200 flex items-center justify-between">
+          <h3 class="text-lg font-semibold text-gray-800">
+            🔍 {{ scholarPapersAuthor }} 的最新论文
+          </h3>
+          <button
+            class="text-gray-400 hover:text-gray-600"
+            @click="showScholarPapersModal = false"
+          >
+            ✕
+          </button>
+        </div>
+        
+        <div class="p-4 overflow-y-auto max-h-[60vh]">
+          <div v-if="loadingScholarPapers" class="text-center py-8">
+            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+            <p class="text-gray-500 mt-2">正在搜索...</p>
+          </div>
+          
+          <div v-else-if="scholarPapers.length === 0" class="text-center py-8 text-gray-500">
+            未找到相关论文
+          </div>
+          
+          <div v-else class="space-y-3">
+            <div
+              v-for="(paper, index) in scholarPapers"
+              :key="index"
+              class="p-3 bg-gray-50 rounded-lg border border-gray-200 hover:border-indigo-300 transition-colors"
+            >
+              <h4 class="font-medium text-gray-800 text-sm mb-1">{{ paper.title }}</h4>
+              <div class="flex items-center gap-3 text-xs text-gray-500">
+                <span v-if="paper.year">📅 {{ paper.year }}</span>
+                <span v-if="paper.venue">🏛️ {{ paper.venue }}</span>
+                <span v-if="paper.citationCount">📊 {{ paper.citationCount }} 引用</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 学者洞察画像弹窗 -->
+    <div
+      v-if="showInsightsModal"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      @click="showInsightsModal = false"
+    >
+      <div
+        class="bg-white rounded-xl shadow-2xl max-w-3xl w-full max-h-[85vh] overflow-hidden"
+        @click.stop
+      >
+        <div class="p-5 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-indigo-50 to-purple-50">
+          <div class="flex items-center gap-3">
+            <span class="text-2xl">🤖</span>
+            <div>
+              <h3 class="text-lg font-bold text-gray-800">学者洞察画像</h3>
+              <p class="text-sm text-gray-500">{{ insightsAuthor }}</p>
+            </div>
+          </div>
+          <button
+            class="text-gray-400 hover:text-gray-600 p-1"
+            @click="showInsightsModal = false"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+        
+        <div class="p-5 overflow-y-auto max-h-[65vh]">
+          <!-- 加载中 -->
+          <div v-if="loadingInsights" class="text-center py-12">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto"></div>
+            <p class="text-gray-500 mt-4">AI 正在分析学者画像...</p>
+            <p class="text-gray-400 text-sm mt-1">这可能需要 10-30 秒</p>
+          </div>
+          
+          <div v-else-if="insightsData">
+            <!-- 综合评价 -->
+            <div class="mb-6 p-4 bg-gradient-to-r from-indigo-50 to-blue-50 rounded-lg border border-indigo-100">
+              <h4 class="font-semibold text-indigo-800 mb-2 flex items-center gap-2">
+                <span>📝</span> 综合评价
+              </h4>
+              <p class="text-gray-700 leading-relaxed">{{ insightsData.summary }}</p>
+            </div>
+            
+            <!-- 研究方向 -->
+            <div v-if="insightsData.research_fields?.length" class="mb-6">
+              <h4 class="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <span>🎯</span> 研究方向
+              </h4>
+              <div class="flex flex-wrap gap-2">
+                <span
+                  v-for="field in insightsData.research_fields"
+                  :key="field"
+                  class="px-3 py-1.5 bg-blue-100 text-blue-700 rounded-full text-sm font-medium"
+                >
+                  {{ field }}
+                </span>
+              </div>
+            </div>
+            
+            <!-- 关键词 -->
+            <div v-if="insightsData.keywords?.length" class="mb-6">
+              <h4 class="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <span>🏷️</span> 核心关键词
+              </h4>
+              <div class="flex flex-wrap gap-2">
+                <span
+                  v-for="keyword in insightsData.keywords"
+                  :key="keyword"
+                  class="px-2.5 py-1 bg-gray-100 text-gray-700 rounded text-sm"
+                >
+                  #{{ keyword }}
+                </span>
+              </div>
+            </div>
+            
+            <!-- 代表作 -->
+            <div v-if="insightsData.papers?.length">
+              <h4 class="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                <span>📚</span> 代表作 (Top {{ insightsData.papers.length }})
+              </h4>
+              <div class="space-y-3">
+                <div
+                  v-for="(paper, index) in insightsData.papers"
+                  :key="index"
+                  class="p-3 bg-gray-50 rounded-lg border border-gray-200 hover:border-indigo-200 transition-colors"
+                >
+                  <h5 class="font-medium text-gray-800 text-sm mb-1">
+                    {{ index + 1 }}. {{ paper.title }}
+                  </h5>
+                  <p class="text-gray-600 text-sm">{{ paper.brief }}</p>
+                </div>
+              </div>
+            </div>
+            
+            <!-- 空状态 -->
+            <div v-if="!insightsData.papers?.length && !insightsData.keywords?.length && !insightsData.research_fields?.length" class="text-center py-8 text-gray-500">
+              暂无分析数据
+            </div>
+          </div>
+        </div>
+        
+        <div class="p-4 border-t border-gray-200 flex justify-between items-center bg-gray-50">
+          <span class="text-xs text-gray-400">由 GLM-5 大模型驱动</span>
+          <button
+            @click="showInsightsModal = false"
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getPapers, createPaper, createPaperAuto, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar } from '../api'
+import { getPapers, createPaper, createPaperAuto, createPaperFromPreview, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar, getScholarInsights } from '../api'
 
 const router = useRouter()
 
@@ -866,6 +1087,10 @@ const parsePreview = ref(null)
 const parsing = ref(false)
 const adding = ref(false)
 
+// AbortController 用于取消请求
+const abortController = ref(null)
+const searchAbortController = ref(null)
+
 // 候选列表相关状态
 const showCandidatesModal = ref(false)
 const candidates = ref([])
@@ -878,8 +1103,27 @@ const showAIModal = ref(false)
 const aiResult = ref(null)
 const aiError = ref(null)
 
+// 右键上下文菜单相关状态
+const showContextMenu = ref(false)
+const contextMenuX = ref(0)
+const contextMenuY = ref(0)
+const contextMenuAuthor = ref(null)
+const contextMenuPaper = ref(null)
+
+// 学者论文搜索相关状态
+const showScholarPapersModal = ref(false)
+const scholarPapersAuthor = ref('')
+const scholarPapers = ref([])
+const loadingScholarPapers = ref(false)
+
 // 下拉菜单状态
 const activeDropdown = ref(null)
+
+// 学者洞察画像弹窗状态
+const showInsightsModal = ref(false)
+const insightsAuthor = ref('')
+const insightsData = ref(null)
+const loadingInsights = ref(false)
 
 // 切换下拉菜单
 const toggleDropdown = (paperId) => {
@@ -1014,16 +1258,40 @@ const addPaper = async () => {
   }
 }
 
+// 取消当前请求
+const cancelCurrentRequest = () => {
+  if (searchAbortController.value) {
+    searchAbortController.value.abort()
+    searchAbortController.value = null
+  }
+  if (abortController.value) {
+    abortController.value.abort()
+    abortController.value = null
+  }
+  searchingCandidates.value = false
+  parsing.value = false
+}
+
 // 预览解析 - 先搜索候选列表
 const previewParse = async () => {
   if (!autoPaperTitle.value) return
+  
+  // 取消之前的请求
+  cancelCurrentRequest()
   
   searchingCandidates.value = true
   candidates.value = []
   selectedCandidate.value = null
   
+  // 创建新的 AbortController
+  searchAbortController.value = new AbortController()
+  
   try {
-    const response = await searchPaperCandidates({ title: autoPaperTitle.value })
+    const response = await searchPaperCandidates(
+      { title: autoPaperTitle.value },
+      5,
+      searchAbortController.value.signal
+    )
     if (response.code === 200 && response.data?.candidates?.length > 0) {
       candidates.value = response.data.candidates
       
@@ -1039,31 +1307,54 @@ const previewParse = async () => {
       await directParse()
     }
   } catch (error) {
+    // 如果是用户主动取消，不显示错误
+    if (error.name === 'CanceledError' || error.code === 'ERR_CANCELED') {
+      console.log('请求已取消')
+      return
+    }
     console.error('Failed to search candidates:', error)
     // 搜索失败，尝试直接解析
     await directParse()
   } finally {
     searchingCandidates.value = false
+    searchAbortController.value = null
   }
 }
 
 // 直接解析（无候选列表）
 const directParse = async () => {
+  // 取消之前的请求
+  if (abortController.value) {
+    abortController.value.abort()
+  }
+  
   parsing.value = true
   parsePreview.value = null
   
+  // 创建新的 AbortController
+  abortController.value = new AbortController()
+  
   try {
-    const response = await parsePaper({ title: autoPaperTitle.value })
+    const response = await parsePaper(
+      { title: autoPaperTitle.value },
+      abortController.value.signal
+    )
     if (response.code === 200 && response.data) {
       parsePreview.value = response.data
     } else {
       alert(response.message || '解析失败，请检查论文标题')
     }
   } catch (error) {
+    // 如果是用户主动取消，不显示错误
+    if (error.name === 'CanceledError' || error.code === 'ERR_CANCELED') {
+      console.log('请求已取消')
+      return
+    }
     console.error('Failed to parse paper:', error)
     alert('解析失败，请稍后重试')
   } finally {
     parsing.value = false
+    abortController.value = null
   }
 }
 
@@ -1109,16 +1400,32 @@ const selectCandidate = async (candidate) => {
   }
 }
 
-// 确认自动添加
+// 确认自动添加 - 使用预览数据直接创建（强制预览-确认-添加流程）
 const confirmAutoAdd = async () => {
   if (!parsePreview.value) return
   
   adding.value = true
   try {
-    // 使用预览中的标题（可能是用户选择的候选标题），而非原始输入
-    const response = await createPaperAuto({
+    // 直接使用预览数据创建论文，避免二次解析
+    // v5.0.0 全息数据入库 - 传递所有解析结果字段
+    const response = await createPaperFromPreview({
       title: parsePreview.value.title,
-      auto_parse: true
+      year: parsePreview.value.year,
+      venue: parsePreview.value.venue,
+      ccf_rank: parsePreview.value.ccf_rank,
+      core_rank: parsePreview.value.core_rank,
+      abstract: parsePreview.value.abstract,
+      doi: parsePreview.value.doi,
+      citation_count: parsePreview.value.citation_count || 0,
+      authors: parsePreview.value.authors || [],
+      research_fields: parsePreview.value.research_fields || [],
+      source_url: parsePreview.value.url,
+      confidence: parsePreview.value.confidence,
+      // v5.0.0 新增字段
+      s2_paper_id: parsePreview.value.paper_id || null,
+      publisher: parsePreview.value.publisher || null,
+      keywords: parsePreview.value.keywords || [],
+      data_source: parsePreview.value.source || null
     })
     if (response.code === 201) {
       closeAddModal()
@@ -1129,7 +1436,7 @@ const confirmAutoAdd = async () => {
       alert(response.message || '添加失败')
     }
   } catch (error) {
-    console.error('Failed to auto add paper:', error)
+    console.error('Failed to add paper from preview:', error)
     alert('添加失败，请稍后重试')
   } finally {
     adding.value = false
@@ -1138,6 +1445,9 @@ const confirmAutoAdd = async () => {
 
 // 关闭添加弹窗
 const closeAddModal = () => {
+  // 取消正在进行的请求
+  cancelCurrentRequest()
+  
   showAddModal.value = false
   autoPaperTitle.value = ''
   parsePreview.value = null
@@ -1196,6 +1506,98 @@ const handleAddAuthorToScholars = async (author, paper) => {
     } else {
       alert('添加失败，请稍后重试')
     }
+  }
+}
+
+// 左键点击作者 - 跳转学者库
+const handleAuthorLeftClick = (author) => {
+  // 跳转到学者库页面，并自动过滤该学者
+  router.push(`/scholars?name=${encodeURIComponent(author.name)}`)
+}
+
+// 右键点击作者 - 显示上下文菜单
+const handleAuthorRightClick = (event, author, paper) => {
+  contextMenuAuthor.value = author
+  contextMenuPaper.value = paper
+  contextMenuX.value = event.clientX
+  contextMenuY.value = event.clientY
+  showContextMenu.value = true
+}
+
+// 点击其他地方关闭菜单
+const closeContextMenu = () => {
+  showContextMenu.value = false
+}
+
+// 上下文菜单：添加到学者库
+const handleContextAddToScholars = async () => {
+  showContextMenu.value = false
+  if (contextMenuAuthor.value) {
+    await handleAddAuthorToScholars(contextMenuAuthor.value, contextMenuPaper.value)
+  }
+}
+
+// 上下文菜单：搜索最新论文
+const handleContextSearchPapers = async () => {
+  showContextMenu.value = false
+  if (!contextMenuAuthor.value) return
+  
+  scholarPapersAuthor.value = contextMenuAuthor.value.name
+  scholarPapers.value = []
+  loadingScholarPapers.value = true
+  showScholarPapersModal.value = true
+  
+  try {
+    // 调用后端 API 搜索学者论文
+    const response = await fetch(`/api/sync/scholar/search?query=${encodeURIComponent(contextMenuAuthor.value.name)}&max_results=10`)
+    const data = await response.json()
+    
+    if (data.code === 200 && data.data?.papers) {
+      scholarPapers.value = data.data.papers
+    } else {
+      scholarPapers.value = []
+    }
+  } catch (error) {
+    console.error('Failed to search scholar papers:', error)
+    scholarPapers.value = []
+  } finally {
+    loadingScholarPapers.value = false
+  }
+}
+
+// 上下文菜单：跳转学者库
+const handleContextGoToScholars = () => {
+  showContextMenu.value = false
+  if (contextMenuAuthor.value) {
+    router.push(`/scholars?name=${encodeURIComponent(contextMenuAuthor.value.name)}`)
+  }
+}
+
+// 上下文菜单：学者洞察画像
+const handleContextScholarInsights = async () => {
+  showContextMenu.value = false
+  if (!contextMenuAuthor.value) return
+  
+  insightsAuthor.value = contextMenuAuthor.value.name
+  insightsData.value = null
+  showInsightsModal.value = true
+  loadingInsights.value = true
+  
+  try {
+    const response = await getScholarInsights(contextMenuAuthor.value.name)
+    if (response.code === 200 && response.data) {
+      insightsData.value = response.data
+    }
+  } catch (error) {
+    console.error('Failed to get scholar insights:', error)
+    insightsData.value = {
+      summary: '分析失败，请稍后重试',
+      papers: [],
+      research_fields: [],
+      keywords: []
+    }
+  } finally {
+    loadingInsights.value = false
   }
 }
 
@@ -1421,10 +1823,22 @@ onMounted(() => {
   loadPapers()
   loadAuthorStats()
   
-  // 添加全局点击事件监听器，用于关闭下拉菜单
+  // 添加全局点击事件监听器，用于关闭下拉菜单和右键菜单
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.dropdown-container')) {
       activeDropdown.value = null
+    }
+    // 关闭右键上下文菜单
+    if (showContextMenu.value && !e.target.closest('.context-menu')) {
+      showContextMenu.value = false
+    }
+  })
+  
+  // 按 Escape 键关闭菜单
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      showContextMenu.value = false
+      showScholarPapersModal.value = false
     }
   })
 })
