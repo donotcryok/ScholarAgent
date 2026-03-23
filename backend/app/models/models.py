@@ -3,7 +3,7 @@ SQLAlchemy 数据模型定义
 包含: Paper, Citation, Author, PaperAuthorLink, CitationAuthor, SystemSettings, Tag, Category, Scholar
 """
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Table
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Table, Index
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -38,14 +38,14 @@ class Paper(Base):
     __tablename__ = "papers"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    title = Column(String(500), nullable=False, comment="论文标题")
-    year = Column(Integer, nullable=True, comment="发表年份")
-    venue = Column(String(200), nullable=True, comment="发表会议/期刊")
-    ccf_rank = Column(String(2), nullable=True, comment="CCF评级: A/B/C")
-    core_rank = Column(String(3), nullable=True, comment="CORE评级: A*/A/B/C")
-    citation_count = Column(Integer, default=0, comment="总引用次数")
+    title = Column(String(500), nullable=False, index=True, comment="论文标题")  # 添加索引，支持标题搜索
+    year = Column(Integer, nullable=True, index=True, comment="发表年份")  # 添加索引，支持年份筛选
+    venue = Column(String(200), nullable=True, index=True, comment="发表会议/期刊")  # 添加索引，支持场所筛选
+    ccf_rank = Column(String(2), nullable=True, index=True, comment="CCF评级: A/B/C")  # 添加索引，支持评级筛选
+    core_rank = Column(String(3), nullable=True, index=True, comment="CORE评级: A*/A/B/C")  # 添加索引
+    citation_count = Column(Integer, default=0, index=True, comment="总引用次数")  # 添加索引，支持排序
     abstract = Column(Text, nullable=True, comment="摘要")
-    doi = Column(String(100), nullable=True, comment="DOI")
+    doi = Column(String(100), nullable=True, index=True, comment="DOI")  # 添加索引，支持DOI查询
     # v3.0.0 新增字段
     authors_list = Column(Text, nullable=True, comment="作者列表，JSON格式")
     research_fields = Column(Text, nullable=True, comment="研究领域标签，JSON格式")
@@ -53,11 +53,11 @@ class Paper(Base):
     source_url = Column(String(500), nullable=True, comment="论文来源URL")
     # v5.0.0 新增字段
     pdf_path = Column(String(500), nullable=True, comment="本地PDF文件路径")
-    s2_paper_id = Column(String(100), nullable=True, comment="Semantic Scholar Paper ID")
+    s2_paper_id = Column(String(100), nullable=True, index=True, comment="Semantic Scholar Paper ID")  # 添加索引
     publisher = Column(String(200), nullable=True, comment="出版商")
     keywords = Column(Text, nullable=True, comment="关键词列表，JSON格式")
     data_source = Column(String(50), nullable=True, comment="数据来源: semantic_scholar/doi_scraper/llm")
-    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, comment="创建时间")  # 添加索引
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
     
     # 关系
@@ -76,12 +76,12 @@ class Citation(Base):
     __tablename__ = "citations"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    original_paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, comment="被引用论文ID")
+    original_paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True, comment="被引用论文ID")  # 添加索引
     citing_paper_title = Column(String(500), nullable=False, comment="引用论文标题")
-    citing_paper_venue = Column(String(200), nullable=True, comment="引用论文发表场所")
-    citing_year = Column(Integer, nullable=True, comment="引用年份")
+    citing_paper_venue = Column(String(200), nullable=True, index=True, comment="引用论文发表场所")  # 添加索引
+    citing_year = Column(Integer, nullable=True, index=True, comment="引用年份")  # 添加索引
     citing_doi = Column(String(100), nullable=True, comment="引用论文DOI")
-    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, comment="创建时间")  # 添加索引
     
     # 关系
     original_paper = relationship("Paper", back_populates="citations")
@@ -96,11 +96,11 @@ class Author(Base):
     __tablename__ = "authors"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    name = Column(String(100), nullable=False, comment="作者姓名")
-    institution = Column(String(200), nullable=True, comment="所属机构")
+    name = Column(String(100), nullable=False, index=True, comment="作者姓名")  # 添加索引，支持姓名搜索
+    institution = Column(String(200), nullable=True, index=True, comment="所属机构")  # 添加索引
     profile_url = Column(String(500), nullable=True, comment="个人主页URL")
     honors = Column(Text, nullable=True, comment="荣誉列表，JSON格式存储")
-    is_big_shot = Column(Boolean, default=False, comment="是否为大佬")
+    is_big_shot = Column(Boolean, default=False, index=True, comment="是否为大佬")  # 添加索引，支持大佬筛选
     created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
     
     # 关系
@@ -116,10 +116,10 @@ class PaperAuthorLink(Base):
     __tablename__ = "paper_author_links"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
-    author_id = Column(Integer, ForeignKey("authors.id", ondelete="CASCADE"), nullable=False)
+    paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True)  # 添加索引
+    author_id = Column(Integer, ForeignKey("authors.id", ondelete="CASCADE"), nullable=False, index=True)  # 添加索引
     author_order = Column(Integer, default=1, comment="作者顺序，1为第一作者")
-    is_first_author = Column(Boolean, default=False, comment="是否为第一作者")
+    is_first_author = Column(Boolean, default=False, index=True, comment="是否为第一作者")  # 添加索引
     is_corresponding_author = Column(Boolean, default=False, comment="是否为通讯作者")
     
     # 关系
@@ -135,8 +135,8 @@ class CitationAuthor(Base):
     __tablename__ = "citation_authors"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    citation_id = Column(Integer, ForeignKey("citations.id", ondelete="CASCADE"), nullable=False)
-    author_id = Column(Integer, ForeignKey("authors.id", ondelete="CASCADE"), nullable=False)
+    citation_id = Column(Integer, ForeignKey("citations.id", ondelete="CASCADE"), nullable=False, index=True)  # 添加索引
+    author_id = Column(Integer, ForeignKey("authors.id", ondelete="CASCADE"), nullable=False, index=True)  # 添加索引
     author_order = Column(Integer, default=1, comment="作者顺序")
     
     # 关系
@@ -196,16 +196,16 @@ class Scholar(Base):
     __tablename__ = "scholars"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    name = Column(String(100), nullable=False, comment="学者姓名")
-    institution = Column(String(200), nullable=True, comment="所属机构")
+    name = Column(String(100), nullable=False, index=True, comment="学者姓名")  # 添加索引
+    institution = Column(String(200), nullable=True, index=True, comment="所属机构")  # 添加索引
     profile_url = Column(String(500), nullable=True, comment="个人主页URL")
-    google_scholar_id = Column(String(100), nullable=True, comment="Google Scholar ID")
-    semantic_scholar_id = Column(String(100), nullable=True, comment="Semantic Scholar ID")
-    h_index = Column(Integer, nullable=True, comment="H-index")
-    citation_count = Column(Integer, default=0, comment="总引用数")
+    google_scholar_id = Column(String(100), nullable=True, index=True, comment="Google Scholar ID")  # 添加索引
+    semantic_scholar_id = Column(String(100), nullable=True, index=True, comment="Semantic Scholar ID")  # 添加索引
+    h_index = Column(Integer, nullable=True, index=True, comment="H-index")  # 添加索引
+    citation_count = Column(Integer, default=0, index=True, comment="总引用数")  # 添加索引
     research_interests = Column(Text, nullable=True, comment="研究兴趣，JSON格式")
     honors = Column(Text, nullable=True, comment="荣誉列表，JSON格式")
-    is_big_shot = Column(Boolean, default=False, comment="是否为大佬")
+    is_big_shot = Column(Boolean, default=False, index=True, comment="是否为大佬")  # 添加索引
     notes = Column(Text, nullable=True, comment="用户备注")
     last_synced_at = Column(DateTime, nullable=True, comment="最后同步时间")
     created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
@@ -223,10 +223,10 @@ class ChatHistory(Base):
     __tablename__ = "chat_history"
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, comment="论文ID")
-    role = Column(String(20), nullable=False, comment="角色: user/assistant")
+    paper_id = Column(Integer, ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True, comment="论文ID")  # 添加索引
+    role = Column(String(20), nullable=False, index=True, comment="角色: user/assistant")  # 添加索引
     content = Column(Text, nullable=False, comment="消息内容")
-    created_at = Column(DateTime, default=datetime.utcnow, comment="创建时间")
+    created_at = Column(DateTime, default=datetime.utcnow, index=True, comment="创建时间")  # 添加索引
     
     # 关系
     paper = relationship("Paper", back_populates="chat_history")

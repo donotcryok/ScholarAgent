@@ -13,6 +13,8 @@ import sys
 from app.config import settings
 from app.database import init_db
 from app.routers import papers_router, citations_router, sync_router, dashboard_router, ai_agent_router, settings_router, scholars_router, categories_router, export_router
+from app.middleware import RateLimitMiddleware
+from app.utils.error_handler import register_exception_handlers
 
 # 配置日志
 logger.remove()
@@ -48,6 +50,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 添加速率限制中间件（v6.1.0 新增）
+app.add_middleware(RateLimitMiddleware)
+
 # 注册路由
 app.include_router(papers_router, prefix=settings.API_PREFIX)
 app.include_router(citations_router, prefix=settings.API_PREFIX)
@@ -70,6 +75,9 @@ async def startup_event():
     # 初始化数据库
     init_db()
     logger.info("Database initialized")
+    
+    # 注册全局异常处理器（v6.1.0 新增）
+    register_exception_handlers(app)
     
     logger.info(f"API Documentation: http://localhost:8000/docs")
     logger.info(f"CORS Origins: {settings.CORS_ORIGINS}")

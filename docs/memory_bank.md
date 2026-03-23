@@ -652,6 +652,117 @@ response = await client.chat.completions.create(
 
 ---
 
+## 8. v6.1.0 代码质量与性能优化 (2026-03-23)
+
+### 8.1 核心优化项
+
+| 优化项 | 文件 | 说明 |
+|--------|------|------|
+| 数据库索引优化 | `models.py` | 为常用查询字段添加索引，提升查询性能 |
+| 数据库查询工具 | `utils/db_helpers.py` | 封装常用查询模式，减少重复代码 |
+| API 速率限制 | `middleware/rate_limit.py` | 防止 API 滥用，保护服务稳定性 |
+| 请求缓存机制 | `utils/cache.py` | 内存缓存，减少重复计算 |
+| 全局错误处理 | `utils/error_handler.py` | 统一错误响应格式 |
+| Toast 通知组件 | `components/ToastNotification.vue` | 用户友好的操作反馈 |
+| Prompt 模板管理 | `utils/prompt_templates.py` | 集中管理 LLM prompt |
+
+### 8.2 数据库索引清单
+
+```python
+# Paper 表索引
+title = Column(String(500), index=True)      # 标题搜索
+year = Column(Integer, index=True)           # 年份筛选
+venue = Column(String(200), index=True)      # 场所筛选
+ccf_rank = Column(String(2), index=True)     # 评级筛选
+citation_count = Column(Integer, index=True) # 引用排序
+doi = Column(String(100), index=True)        # DOI 查询
+s2_paper_id = Column(String(100), index=True) # S2 ID 查询
+created_at = Column(DateTime, index=True)    # 时间排序
+
+# Author 表索引
+name = Column(String(100), index=True)       # 姓名搜索
+institution = Column(String(200), index=True) # 机构筛选
+is_big_shot = Column(Boolean, index=True)    # 大佬筛选
+
+# Citation 表索引
+original_paper_id = Column(Integer, index=True) # 论文引用查询
+citing_year = Column(Integer, index=True)    # 年份筛选
+
+# ChatHistory 表索引
+paper_id = Column(Integer, index=True)       # 论文对话查询
+role = Column(String(20), index=True)        # 角色筛选
+```
+
+### 8.3 API 速率限制配置
+
+```python
+RATE_LIMITS = {
+    "/api/ai/": {"max_requests": 30, "window_seconds": 60},      # AI 接口
+    "/api/ai/chat/": {"max_requests": 20, "window_seconds": 60}, # 对话
+    "/api/sync/": {"max_requests": 20, "window_seconds": 60},    # 同步
+    "/api/papers/upload": {"max_requests": 10, "window_seconds": 60}, # 上传
+    "default": {"max_requests": 100, "window_seconds": 60},      # 默认
+}
+```
+
+### 8.4 缓存使用示例
+
+```python
+from app.utils.cache import cached, get_cache_stats
+
+# 装饰器方式
+@cached(ttl=60, key_prefix="paper_stats")
+def get_paper_stats(paper_id: int):
+    # 复杂计算...
+    return stats
+
+# 手动方式
+from app.utils.cache import APICache
+APICache.set("key", data, ttl=60)
+data = APICache.get("key")
+```
+
+### 8.5 错误处理示例
+
+```python
+from app.utils.error_handler import APIError, NotFoundError, raise_not_found
+
+# 抛出标准错误
+raise NotFoundError("论文", paper_id)
+
+# 或使用便捷函数
+raise_not_found("论文", paper_id)
+```
+
+### 8.6 Toast 通知使用
+
+```javascript
+import { useToast } from '@/composables/useToast'
+
+const toast = useToast()
+
+// 显示通知
+toast.success('操作成功！')
+toast.error('操作失败，请重试')
+toast.warning('请注意...')
+toast.info('提示信息')
+```
+
+### 8.7 新增文件清单
+
+| 文件路径 | 用途 |
+|----------|------|
+| `backend/app/utils/db_helpers.py` | 数据库查询辅助工具 |
+| `backend/app/utils/cache.py` | 内存缓存工具 |
+| `backend/app/utils/error_handler.py` | 全局错误处理 |
+| `backend/app/utils/prompt_templates.py` | LLM Prompt 模板 |
+| `backend/app/middleware/__init__.py` | 中间件模块 |
+| `backend/app/middleware/rate_limit.py` | API 速率限制 |
+| `frontend/src/components/ToastNotification.vue` | Toast 通知组件 |
+| `frontend/src/composables/useToast.js` | Toast 管理器 |
+
+---
+
 ## 📎 Quick Reference (快速参考)
 
 ### 关键文件索引
