@@ -51,7 +51,7 @@ class DOIScraper(BaseScraper):
     
     async def fetch_html(self, url: str) -> Optional[str]:
         """
-        获取 HTML 内容
+        获取 HTML 内容（增强容错版）
         
         Args:
             url: 目标 URL
@@ -59,25 +59,47 @@ class DOIScraper(BaseScraper):
         Returns:
             HTML 字符串或 None
         """
+        logger.info(f"[DOI Scraper] 🌐 开始获取 HTML: {url}")
+        
         try:
             timeout_config = httpx.Timeout(self.timeout, connect=10.0)
             async with httpx.AsyncClient(timeout=timeout_config, follow_redirects=True) as client:
                 response = await client.get(url, headers=self.headers)
                 response.raise_for_status()
+                
+                content_length = len(response.text)
+                logger.info(f"[DOI Scraper] ✅ 成功获取 HTML: {url} ({content_length} bytes)")
                 return response.text
+                
         except httpx.TimeoutException:
-            logger.warning(f"[DOI Scraper] 请求超时: {url}")
+            logger.warning(f"[DOI Scraper] ⏱️ 请求超时: {url} (timeout={self.timeout}s)")
             return None
         except httpx.HTTPStatusError as e:
-            logger.warning(f"[DOI Scraper] HTTP 错误 {e.response.status_code}: {url}")
+            status_code = e.response.status_code
+            if status_code == 403:
+                logger.warning(f"[DOI Scraper] 🚫 访问被拒绝 (403): {url} - 可能需要验证码或反爬机制")
+            elif status_code == 404:
+                logger.warning(f"[DOI Scraper] 📄 页面不存在 (404): {url}")
+            elif status_code == 429:
+                logger.warning(f"[DOI Scraper] 🔄 请求过于频繁 (429): {url} - 触发限流")
+            elif status_code >= 500:
+                logger.warning(f"[DOI Scraper] 🔧 服务器错误 ({status_code}): {url}")
+            else:
+                logger.warning(f"[DOI Scraper] ⚠️ HTTP 错误 ({status_code}): {url}")
+            return None
+        except httpx.ConnectError as e:
+            logger.warning(f"[DOI Scraper] 🔌 连接失败: {url} - {str(e)}")
+            return None
+        except httpx.ReadError as e:
+            logger.warning(f"[DOI Scraper] 📖 读取错误: {url} - {str(e)}")
             return None
         except Exception as e:
-            logger.error(f"[DOI Scraper] 请求失败: {url}, 错误: {e}")
+            logger.error(f"[DOI Scraper] ❌ 未知错误: {url}, 错误类型: {type(e).__name__}, 详情: {e}")
             return None
     
     async def resolve_doi(self, doi: str) -> Optional[str]:
         """
-        解析 DOI 到实际 URL
+        解析 DOI 到实际 URL（增强容错版）
         
         Args:
             doi: DOI 字符串
@@ -85,14 +107,25 @@ class DOIScraper(BaseScraper):
         Returns:
             解析后的 URL 或 None
         """
+        logger.info(f"[DOI Scraper] 🔗 开始解析 DOI: {doi}")
+        
         try:
             doi_url = f"https://doi.org/{doi}"
             timeout_config = httpx.Timeout(self.timeout, connect=10.0)
             async with httpx.AsyncClient(timeout=timeout_config, follow_redirects=True) as client:
                 response = await client.head(doi_url, headers=self.headers)
-                return str(response.url)
+                resolved_url = str(response.url)
+                logger.info(f"[DOI Scraper] ✅ DOI 解析成功: {doi} -> {resolved_url}")
+                return resolved_url
+                
+        except httpx.TimeoutException:
+            logger.warning(f"[DOI Scraper] ⏱️ DOI 解析超时: {doi}")
+            return None
+        except httpx.HTTPStatusError as e:
+            logger.warning(f"[DOI Scraper] ⚠️ DOI 解析 HTTP 错误 ({e.response.status_code}): {doi}")
+            return None
         except Exception as e:
-            logger.warning(f"[DOI Scraper] DOI 解析失败: {doi}, 错误: {e}")
+            logger.warning(f"[DOI Scraper] ❌ DOI 解析失败: {doi}, 错误类型: {type(e).__name__}, 详情: {e}")
             return None
     
     def extract_metadata_from_html(self, html: str, url: str = "") -> Dict[str, Any]:
@@ -435,11 +468,13 @@ class DOIScraper(BaseScraper):
             'data': {},
             'source': 'doi_scraper',
             'url': None,
-            'error': None
+            'error': None,
+            'error_detail': None  # 新增：详细错误信息
         }
         
         try:
             # 清理 DOI
+            original_doi = doi
             doi = doi.strip()
             if doi.startswith('https://doi.org/'):
                 doi = doi.replace('https://doi.org/', '')
@@ -448,27 +483,33 @@ class DOIScraper(BaseScraper):
             elif doi.startswith('doi:'):
                 doi = doi.replace('doi:', '').strip()
             
-            logger.info(f"[DOI Scraper] 开始处理 DOI: {doi}")
+            logger.info(f"[DOI Scraper] 🚀 开始处理 DOI: '{original_doi}' -> 清理后: '{doi}'")
             
             # 解析 DOI 到实际 URL
             resolved_url = await self.resolve_doi(doi)
             if not resolved_url:
                 result['error'] = 'DOI 解析失败'
+                result['error_detail'] = f'无法将 DOI "{doi}" 解析为有效 URL，可能是无效 DOI 或网络问题'
+                logger.warning(f"[DOI Scraper] ❌ DOI 解析失败: {doi}")
                 return result
             
             result['url'] = resolved_url
-            logger.info(f"[DOI Scraper] DOI 解析到: {resolved_url}")
+            logger.info(f"[DOI Scraper] 🔗 DOI 解析成功: {doi} -> {resolved_url}")
             
             # 获取 HTML 内容
             html = await self.fetch_html(resolved_url)
             if not html:
                 result['error'] = '无法获取页面内容'
+                result['error_detail'] = f'URL "{resolved_url}" 返回空内容，可能是反爬机制或页面需要登录'
+                logger.warning(f"[DOI Scraper] ❌ 无法获取页面内容: {resolved_url}")
                 return result
             
             # 提取元数据
             metadata = self.extract_metadata_from_html(html, resolved_url)
             if not metadata:
                 result['error'] = '无法提取元数据'
+                result['error_detail'] = f'页面 "{resolved_url}" 未找到有效的元数据标签'
+                logger.warning(f"[DOI Scraper] ❌ 无法提取元数据: {resolved_url}")
                 return result
             
             # 确保 DOI 在结果中
@@ -478,12 +519,25 @@ class DOIScraper(BaseScraper):
             result['success'] = True
             result['data'] = metadata
             
-            logger.info(f"[DOI Scraper] 成功获取元数据: {metadata.get('title', 'N/A')}")
+            # 详细的成功日志
+            title = metadata.get('title', 'N/A')
+            authors_count = len(metadata.get('authors', []))
+            year = metadata.get('year', 'N/A')
+            venue = metadata.get('venue', 'N/A')
+            
+            logger.info(f"[DOI Scraper] ✅ 成功获取元数据:")
+            logger.info(f"[DOI Scraper]    📄 标题: {title}")
+            logger.info(f"[DOI Scraper]    👥 作者: {authors_count} 人")
+            logger.info(f"[DOI Scraper]    📅 年份: {year}")
+            logger.info(f"[DOI Scraper]    🏛️ 期刊/会议: {venue}")
+            
             return result
             
         except Exception as e:
-            logger.error(f"[DOI Scraper] 处理失败: {e}")
-            result['error'] = str(e)
+            error_type = type(e).__name__
+            logger.error(f"[DOI Scraper] ❌ 处理失败: {error_type}: {e}")
+            result['error'] = f'{error_type}: {str(e)}'
+            result['error_detail'] = f'处理 DOI 时发生未预期的错误: {error_type} - {str(e)}'
             return result
     
     def _extract_data(self, soup: BeautifulSoup) -> Dict[str, Any]:

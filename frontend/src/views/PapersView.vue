@@ -357,11 +357,12 @@
                 <span class="mr-1">✉️</span>
                 Corr
               </span>
-              <!-- 作者名称 -->
+              <!-- 作者名称 - 可点击添加到学者库 -->
               <span
-                class="text-sm text-gray-600"
+                class="text-sm text-gray-600 cursor-pointer hover:text-indigo-600 hover:underline transition-colors"
                 :class="author.is_big_shot ? 'text-amber-600 font-semibold' : ''"
-                :title="author.is_big_shot ? author.honors?.join(', ') : ''"
+                :title="author.is_big_shot ? author.honors?.join(', ') : '点击添加到学者库'"
+                @click.stop="handleAddAuthorToScholars(author, paper)"
               >
                 {{ author.is_big_shot ? '⭐ ' : '' }}{{ author.name }}
               </span>
@@ -831,7 +832,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getPapers, createPaper, createPaperAuto, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload } from '../api'
+import { getPapers, createPaper, createPaperAuto, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar } from '../api'
 
 const router = useRouter()
 
@@ -1160,6 +1161,41 @@ const deletePaper = async (id) => {
   } catch (error) {
     console.error('Failed to delete paper:', error)
     alert('删除失败，请稍后重试')
+  }
+}
+
+// 添加作者到学者库
+const handleAddAuthorToScholars = async (author, paper) => {
+  // 如果是大佬作者，不弹出确认框（已有荣誉信息）
+  const confirmMsg = author.is_big_shot
+    ? `「${author.name}」已是知名学者，是否仍要添加到学者追踪库？`
+    : `是否将「${author.name}」添加到我的学者追踪库？`
+  
+  if (!confirm(confirmMsg)) return
+  
+  try {
+    const response = await createScholar({
+      name: author.name,
+      institution: author.institution || null,
+      is_big_shot: author.is_big_shot || false,
+      honors: author.honors?.join(', ') || null
+    })
+    
+    if (response.code === 201 || response.code === 200) {
+      alert(`✅ 成功添加「${author.name}」到学者库！`)
+    } else if (response.message?.includes('已存在')) {
+      alert(`⚠️ 「${author.name}」已在学者库中`)
+    } else {
+      alert(response.message || '添加失败，请稍后重试')
+    }
+  } catch (error) {
+    console.error('Failed to add author to scholars:', error)
+    // 检查是否是重复错误
+    if (error.response?.data?.message?.includes('已存在')) {
+      alert(`⚠️ 「${author.name}」已在学者库中`)
+    } else {
+      alert('添加失败，请稍后重试')
+    }
   }
 }
 

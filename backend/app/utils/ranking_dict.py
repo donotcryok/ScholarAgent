@@ -180,67 +180,366 @@ CORE_DICT = {
 
 # ============================================================
 # 别名映射（常见缩写和全称）
+# 强化版：覆盖更多变体和常见拼写错误
 # ============================================================
 
 VENUE_ALIASES = {
-    # 会议别名
+    # ==================== 会议别名 ====================
+    # NeurIPS / NIPS
     'NIPS': 'NeurIPS',
     'Neural Information Processing Systems': 'NeurIPS',
+    'Advances in Neural Information Processing Systems': 'NeurIPS',
+    'NeurIPS Conference': 'NeurIPS',
+    'NIPS Conference': 'NeurIPS',
+    
+    # ICML
     'International Conference on Machine Learning': 'ICML',
+    'ICML Conference': 'ICML',
+    
+    # ICLR
     'International Conference on Learning Representations': 'ICLR',
+    'ICLR Conference': 'ICLR',
+    
+    # CVPR
     'IEEE/CVF Conference on Computer Vision and Pattern Recognition': 'CVPR',
     'Computer Vision and Pattern Recognition': 'CVPR',
+    'CVPR Conference': 'CVPR',
+    'IEEE CVPR': 'CVPR',
+    
+    # ICCV
     'IEEE International Conference on Computer Vision': 'ICCV',
     'International Conference on Computer Vision': 'ICCV',
+    'ICCV Conference': 'ICCV',
+    
+    # ECCV
     'European Conference on Computer Vision': 'ECCV',
+    'ECCV Conference': 'ECCV',
+    
+    # ACL
     'Annual Meeting of the Association for Computational Linguistics': 'ACL',
+    'ACL Conference': 'ACL',
+    'Association for Computational Linguistics': 'ACL',
+    
+    # EMNLP
     'Conference on Empirical Methods in Natural Language Processing': 'EMNLP',
+    'EMNLP Conference': 'EMNLP',
+    
+    # NAACL
+    'North American Chapter of the Association for Computational Linguistics': 'NAACL',
+    'NAACL Conference': 'NAACL',
+    
+    # ICSE
     'International Conference on Software Engineering': 'ICSE',
+    'ICSE Conference': 'ICSE',
+    
+    # FSE / ESEC-FSE
     'Foundations of Software Engineering': 'FSE',
+    'ESEC/FSE': 'FSE',
+    'ESEC FSE': 'FSE',
+    'ACM SIGSOFT Symposium on Foundations of Software Engineering': 'FSE',
+    
+    # ASE
+    'International Conference on Automated Software Engineering': 'ASE',
+    'ASE Conference': 'ASE',
+    
+    # SIGMOD
     'ACM SIGMOD International Conference on Management of Data': 'SIGMOD',
     'SIGMOD Conference': 'SIGMOD',
+    'SIGMOD International Conference': 'SIGMOD',
+    'Management of Data': 'SIGMOD',
+    
+    # VLDB
     'Very Large Data Bases': 'VLDB',
+    'VLDB Conference': 'VLDB',
+    'Very Large Database': 'VLDB',
+    
+    # ICDE
     'International Conference on Data Engineering': 'ICDE',
-    'Symposium on Operating Systems Principles': 'SOSP',
-    'USENIX Symposium on Operating Systems Design and Implementation': 'OSDI',
-    'ACM Conference on Computer and Communications Security': 'CCS',
-    'IEEE Symposium on Security and Privacy': 'IEEE S&P',
-    'Oakland': 'IEEE S&P',
-    'USENIX Security Symposium': 'USENIX Security',
-    'International Conference on Acoustics, Speech, and Signal Processing': 'ICASSP',
-    'ACM SIGGRAPH': 'SIGGRAPH',
-    'ACM CHI Conference on Human Factors in Computing Systems': 'CHI',
-    'Conference on Human Factors in Computing Systems': 'CHI',
+    'ICDE Conference': 'ICDE',
+    
+    # KDD
     'ACM SIGKDD International Conference on Knowledge Discovery and Data Mining': 'KDD',
     'Knowledge Discovery and Data Mining': 'KDD',
+    'KDD Conference': 'KDD',
+    'SIGKDD': 'KDD',
+    
+    # SIGIR
     'International Conference on Research and Development in Information Retrieval': 'SIGIR',
     'ACM SIGIR': 'SIGIR',
+    'SIGIR Conference': 'SIGIR',
+    
+    # WWW
     'The Web Conference': 'WWW',
     'International World Wide Web Conference': 'WWW',
-    'International Conference on Automated Software Engineering': 'ASE',
-    'International Conference on Artificial Intelligence': 'IJCAI',
-    'AAAI Conference on Artificial Intelligence': 'AAAI',
-    'International Conference on Theory and Applications of Satisfiability Testing': 'SAT',
+    'WWW Conference': 'WWW',
+    'Web Conference': 'WWW',
     
-    # 期刊别名
+    # SOSP
+    'Symposium on Operating Systems Principles': 'SOSP',
+    'SOSP Conference': 'SOSP',
+    
+    # OSDI
+    'USENIX Symposium on Operating Systems Design and Implementation': 'OSDI',
+    'OSDI Conference': 'OSDI',
+    'Operating Systems Design and Implementation': 'OSDI',
+    
+    # CCS
+    'ACM Conference on Computer and Communications Security': 'CCS',
+    'CCS Conference': 'CCS',
+    'Computer and Communications Security': 'CCS',
+    
+    # IEEE S&P
+    'IEEE Symposium on Security and Privacy': 'IEEE S&P',
+    'Oakland': 'IEEE S&P',
+    'Security and Privacy': 'IEEE S&P',
+    'IEEE S&P Symposium': 'IEEE S&P',
+    
+    # USENIX Security
+    'USENIX Security Symposium': 'USENIX Security',
+    'USENIX Security Conference': 'USENIX Security',
+    
+    # NDSS
+    'Network and Distributed System Security Symposium': 'NDSS',
+    'NDSS Conference': 'NDSS',
+    
+    # SIGCOMM
+    'ACM SIGCOMM Conference': 'SIGCOMM',
+    'SIGCOMM Conference': 'SIGCOMM',
+    'Special Interest Group on Data Communication': 'SIGCOMM',
+    
+    # MobiCom
+    'International Conference on Mobile Computing and Networking': 'MobiCom',
+    'MobiCom Conference': 'MobiCom',
+    'Mobile Computing and Networking': 'MobiCom',
+    
+    # SIGGRAPH
+    'ACM SIGGRAPH': 'SIGGRAPH',
+    'SIGGRAPH Conference': 'SIGGRAPH',
+    
+    # CHI
+    'ACM CHI Conference on Human Factors in Computing Systems': 'CHI',
+    'Conference on Human Factors in Computing Systems': 'CHI',
+    'CHI Conference': 'CHI',
+    'Human Factors in Computing Systems': 'CHI',
+    
+    # IJCAI
+    'International Conference on Artificial Intelligence': 'IJCAI',
+    'IJCAI Conference': 'IJCAI',
+    
+    # AAAI
+    'AAAI Conference on Artificial Intelligence': 'AAAI',
+    'AAAI Conference': 'AAAI',
+    'AAAI Artificial Intelligence': 'AAAI',
+    
+    # ICASSP
+    'International Conference on Acoustics, Speech, and Signal Processing': 'ICASSP',
+    'ICASSP Conference': 'ICASSP',
+    'Acoustics, Speech, and Signal Processing': 'ICASSP',
+    
+    # INFOCOM
+    'IEEE International Conference on Computer Communications': 'INFOCOM',
+    'INFOCOM Conference': 'INFOCOM',
+    'Computer Communications': 'INFOCOM',
+    
+    # AAMAS
+    'International Conference on Autonomous Agents and Multiagent Systems': 'AAMAS',
+    'AAMAS Conference': 'AAMAS',
+    'Autonomous Agents and Multiagent Systems': 'AAMAS',
+    
+    # WSDM
+    'Web Search and Data Mining': 'WSDM',
+    'WSDM Conference': 'WSDM',
+    'ACM WSDM': 'WSDM',
+    
+    # CIKM
+    'International Conference on Information and Knowledge Management': 'CIKM',
+    'CIKM Conference': 'CIKM',
+    'Information and Knowledge Management': 'CIKM',
+    
+    # ICDM
+    'International Conference on Data Mining': 'ICDM',
+    'ICDM Conference': 'ICDM',
+    'IEEE ICDM': 'ICDM',
+    
+    # SDM
+    'SIAM International Conference on Data Mining': 'SDM',
+    'SDM Conference': 'SDM',
+    'SIAM Data Mining': 'SDM',
+    
+    # ECML-PKDD
+    'European Conference on Machine Learning and Principles and Practice of Knowledge Discovery in Databases': 'ECML-PKDD',
+    'ECML PKDD': 'ECML-PKDD',
+    'ECML/PKDD': 'ECML-PKDD',
+    
+    # COLING
+    'International Conference on Computational Linguistics': 'COLING',
+    'COLING Conference': 'COLING',
+    'Computational Linguistics': 'COLING',
+    
+    # STOC
+    'ACM Symposium on Theory of Computing': 'STOC',
+    'STOC Conference': 'STOC',
+    'Symposium on Theory of Computing': 'STOC',
+    
+    # FOCS
+    'IEEE Symposium on Foundations of Computer Science': 'FOCS',
+    'FOCS Conference': 'FOCS',
+    'Foundations of Computer Science': 'FOCS',
+    
+    # SODA
+    'ACM-SIAM Symposium on Discrete Algorithms': 'SODA',
+    'SODA Conference': 'SODA',
+    'Symposium on Discrete Algorithms': 'SODA',
+    
+    # LICS
+    'IEEE Symposium on Logic in Computer Science': 'LICS',
+    'LICS Conference': 'LICS',
+    'Logic in Computer Science': 'LICS',
+    
+    # PLDI
+    'ACM SIGPLAN Conference on Programming Language Design and Implementation': 'PLDI',
+    'PLDI Conference': 'PLDI',
+    'Programming Language Design and Implementation': 'PLDI',
+    
+    # ASPLOS
+    'International Conference on Architectural Support for Programming Languages and Operating Systems': 'ASPLOS',
+    'ASPLOS Conference': 'ASPLOS',
+    'Architectural Support for Programming Languages and Operating Systems': 'ASPLOS',
+    
+    # SC
+    'International Conference for High Performance Computing, Networking, Storage and Analysis': 'SC',
+    'SC Conference': 'SC',
+    'Supercomputing': 'SC',
+    'High Performance Computing': 'SC',
+    
+    # SAT
+    'International Conference on Theory and Applications of Satisfiability Testing': 'SAT',
+    'SAT Conference': 'SAT',
+    
+    # ==================== 期刊别名 ====================
+    # TPAMI
     'IEEE Transactions on Pattern Analysis and Machine Intelligence': 'TPAMI',
     'TPAMI': 'TPAMI',
     'IEEE TPAMI': 'TPAMI',
+    'Pattern Analysis and Machine Intelligence': 'TPAMI',
+    'IEEE Trans. Pattern Anal. Mach. Intell.': 'TPAMI',
+    
+    # JMLR
     'Journal of Machine Learning Research': 'JMLR',
+    'JMLR': 'JMLR',
+    
+    # TNNLS
+    'IEEE Transactions on Neural Networks and Learning Systems': 'TNNLS',
+    'TNNLS': 'TNNLS',
+    'Neural Networks and Learning Systems': 'TNNLS',
+    
+    # TIP
+    'IEEE Transactions on Image Processing': 'TIP',
+    'TIP': 'TIP',
+    'Image Processing': 'TIP',
+    
+    # TKDE
+    'IEEE Transactions on Knowledge and Data Engineering': 'TKDE',
+    'TKDE': 'TKDE',
+    'Knowledge and Data Engineering': 'TKDE',
+    
+    # TODS
     'ACM Transactions on Database Systems': 'TODS',
     'ACM TODS': 'TODS',
+    'Database Systems': 'TODS',
+    
+    # VLDB Journal
+    'VLDB Journal': 'VLDBJ',
+    'VLDBJ': 'VLDBJ',
+    'The VLDB Journal': 'VLDBJ',
+    
+    # TSE
     'IEEE Transactions on Software Engineering': 'TSE',
     'IEEE TSE': 'TSE',
-    'ACM Transactions on Software Engineering and Methodology': 'TSE',
-    'ACM Computing Surveys': 'CSUR',
-    'Communications of the ACM': 'CACM',
+    'Software Engineering': 'TSE',
+    'IEEE Trans. Software Eng.': 'TSE',
+    
+    # TOIS
+    'ACM Transactions on Information Systems': 'TOIS',
+    'TOIS': 'TOIS',
+    'Information Systems': 'TOIS',
+    
+    # TON
     'IEEE/ACM Transactions on Networking': 'TON',
+    'TON': 'TON',
+    'Networking': 'TON',
+    'IEEE ACM Trans. Networking': 'TON',
+    
+    # TMC
     'IEEE Transactions on Mobile Computing': 'TMC',
+    'TMC': 'TMC',
+    'Mobile Computing': 'TMC',
+    
+    # TWC
+    'IEEE Transactions on Wireless Communications': 'TWC',
+    'TWC': 'TWC',
+    'Wireless Communications': 'TWC',
+    
+    # TIFS
+    'IEEE Transactions on Information Forensics and Security': 'TIFS',
+    'TIFS': 'TIFS',
+    'Information Forensics and Security': 'TIFS',
+    
+    # TDSC
+    'IEEE Transactions on Dependable and Secure Computing': 'TDSC',
+    'TDSC': 'TDSC',
+    'Dependable and Secure Computing': 'TDSC',
+    
+    # TOG
     'ACM Transactions on Graphics': 'TOG',
     'ACM TOG': 'TOG',
+    'Graphics': 'TOG',
+    
+    # TVCG
+    'IEEE Transactions on Visualization and Computer Graphics': 'TVCG',
+    'TVCG': 'TVCG',
+    'Visualization and Computer Graphics': 'TVCG',
+    
+    # JACM
     'Journal of the ACM': 'JACM',
+    'JACM': 'JACM',
+    
+    # SICOMP
     'SIAM Journal on Computing': 'SICOMP',
     'SIAM J. Comput.': 'SICOMP',
+    'SICOMP': 'SICOMP',
+    
+    # AI Journal
+    'Artificial Intelligence': 'AI',
+    'AI Journal': 'AI',
+    'Artificial Intelligence Journal': 'AI',
+    
+    # JAIR
+    'Journal of Artificial Intelligence Research': 'JAIR',
+    'JAIR': 'JAIR',
+    
+    # PR
+    'Pattern Recognition': 'PR',
+    'PR': 'PR',
+    
+    # Neurocomputing
+    'Neurocomputing': 'Neurocomputing',
+    
+    # Neural Networks
+    'Neural Networks': 'Neural Networks',
+    
+    # KBS
+    'Knowledge-Based Systems': 'KBS',
+    'KBS': 'KBS',
+    
+    # CSUR
+    'ACM Computing Surveys': 'CSUR',
+    'CSUR': 'CSUR',
+    'Computing Surveys': 'CSUR',
+    
+    # CACM
+    'Communications of the ACM': 'CACM',
+    'CACM': 'CACM',
 }
 
 
@@ -269,13 +568,68 @@ class CCFDict:
                 self._index[key] = self._index[canonical_key]
     
     def _normalize(self, venue: str) -> str:
-        """标准化期刊/会议名"""
+        """
+        暴力标准化期刊/会议名
+        
+        清洗策略：
+        1. 转小写
+        2. 移除所有标点符号（保留字母数字）
+        3. 移除常见前缀
+        4. 移除年份后缀
+        5. 移除罗马数字
+        6. 移除 edition/vol 等版本信息
+        """
         if not venue:
             return ''
-        # 转小写，去除多余空格和标点
+        
+        original = venue  # 保存原始值用于日志
+        
+        # 1. 转小写
         venue = venue.lower().strip()
-        venue = re.sub(r'[\s\-_:]+', '', venue)
-        return venue
+        
+        # 2. 移除常见前缀（暴力清洗）
+        prefixes_to_remove = [
+            'proceedings of ', 'proc. ', 'proc of ', 'proceedings ',
+            'ieee ', 'acm ', 'springer ', 'elsevier ',
+            'international conference on ', 'int. conf. ', 'int conf on ', 'international conf. on ',
+            'international workshop on ', 'int. workshop ', 'int workshop on ',
+            'international symposium on ', 'int. symp. ', 'int symp on ',
+            'international journal of ', 'int. j. ', 'int j ',
+            'journal of ', 'j. ', 'journal ',
+            'transactions on ', 'trans. ', 'trans on ',
+            'conference on ', 'conf. ', 'conf on ',
+            'workshop on ', 'workshop ',
+            'symposium on ', 'symp. ', 'symp on ',
+            'annual ', 'th ', 'st ', 'nd ', 'rd ',
+        ]
+        for prefix in prefixes_to_remove:
+            if venue.startswith(prefix):
+                venue = venue[len(prefix):]
+        
+        # 3. 移除年份后缀（各种格式）
+        venue = re.sub(r'\s*\d{4}$', '', venue)  # 2024
+        venue = re.sub(r"\s*['']\d{2}$", '', venue)  # '24
+        venue = re.sub(r'\s*\(\d{4}\)$', '', venue)  # (2024)
+        venue = re.sub(r'\s*-\s*\d{4}$', '', venue)  # -2024
+        
+        # 4. 移除罗马数字年份
+        venue = re.sub(r'\s*[ivxlc]+$', '', venue)  # XXIV
+        
+        # 5. 移除版本信息
+        venue = re.sub(r'\s*(th|st|nd|rd)\s*(annual|international|conference|edition)?', '', venue)
+        venue = re.sub(r'\s*vol\.?\s*\d+', '', venue)
+        venue = re.sub(r'\s*no\.?\s*\d+', '', venue)
+        venue = re.sub(r'\s*pp\.?\s*\d+[-–]\d+', '', venue)
+        
+        # 6. 移除所有非字母数字字符
+        venue = re.sub(r'[^a-z0-9]', '', venue)
+        
+        # 日志输出（调试用）
+        normalized = venue.strip()
+        if original.lower().strip() != normalized:
+            logger.debug(f"[RankingDict] 标准化: '{original}' -> '{normalized}'")
+        
+        return normalized
     
     def lookup(self, venue: str, threshold: float = 0.85) -> Optional[str]:
         """
@@ -291,33 +645,43 @@ class CCFDict:
         if not venue:
             return None
         
+        logger.info(f"[CCFDict] 🔍 查询评级: '{venue}'")
+        
         # 1. 精确匹配
         key = self._normalize(venue)
         if key in self._index:
-            return self._index[key]
+            result = self._index[key]
+            logger.info(f"[CCFDict] ✅ 精确匹配: '{venue}' -> {result}")
+            return result
         
         # 2. 别名匹配
         for alias, canonical in VENUE_ALIASES.items():
             if self._normalize(alias) == key:
                 canonical_key = self._normalize(canonical)
                 if canonical_key in self._index:
-                    return self._index[canonical_key]
+                    result = self._index[canonical_key]
+                    logger.info(f"[CCFDict] ✅ 别名匹配: '{venue}' -> '{canonical}' -> {result}")
+                    return result
         
         # 3. 模糊匹配
         if threshold > 0:
             best_match = None
             best_score = threshold
+            best_venue = None
             
             for indexed_venue, rank in self._index.items():
                 score = SequenceMatcher(None, key, indexed_venue).ratio()
                 if score > best_score:
                     best_score = score
                     best_match = rank
+                    best_venue = indexed_venue
             
             if best_match:
-                logger.debug(f"[CCFDict] 模糊匹配: '{venue}' -> {best_match} (score: {best_score:.2f})")
+                logger.info(f"[CCFDict] ✅ 模糊匹配: '{venue}' -> {best_match} (score: {best_score:.2f}, matched: '{best_venue}')")
                 return best_match
         
+        # 4. 未找到 - 强制打印警告
+        logger.warning(f"[CCFDict] ❌ 未找到评级: '{venue}' (normalized: '{key}')")
         return None
     
     def get_all_venues(self, rank: Optional[str] = None) -> List[str]:
@@ -361,12 +725,59 @@ class COREDict:
                 self._index[key] = self._index[canonical_key]
     
     def _normalize(self, venue: str) -> str:
-        """标准化期刊/会议名"""
+        """
+        暴力标准化期刊/会议名（与 CCFDict 保持一致）
+        """
         if not venue:
             return ''
+        
+        original = venue
+        
+        # 1. 转小写
         venue = venue.lower().strip()
-        venue = re.sub(r'[\s\-_:]+', '', venue)
-        return venue
+        
+        # 2. 移除常见前缀
+        prefixes_to_remove = [
+            'proceedings of ', 'proc. ', 'proc of ', 'proceedings ',
+            'ieee ', 'acm ', 'springer ', 'elsevier ',
+            'international conference on ', 'int. conf. ', 'int conf on ', 'international conf. on ',
+            'international workshop on ', 'int. workshop ', 'int workshop on ',
+            'international symposium on ', 'int. symp. ', 'int symp on ',
+            'international journal of ', 'int. j. ', 'int j ',
+            'journal of ', 'j. ', 'journal ',
+            'transactions on ', 'trans. ', 'trans on ',
+            'conference on ', 'conf. ', 'conf on ',
+            'workshop on ', 'workshop ',
+            'symposium on ', 'symp. ', 'symp on ',
+            'annual ', 'th ', 'st ', 'nd ', 'rd ',
+        ]
+        for prefix in prefixes_to_remove:
+            if venue.startswith(prefix):
+                venue = venue[len(prefix):]
+        
+        # 3. 移除年份后缀
+        venue = re.sub(r'\s*\d{4}$', '', venue)
+        venue = re.sub(r"\s*['']\d{2}$", '', venue)
+        venue = re.sub(r'\s*\(\d{4}\)$', '', venue)
+        venue = re.sub(r'\s*-\s*\d{4}$', '', venue)
+        
+        # 4. 移除罗马数字年份
+        venue = re.sub(r'\s*[ivxlc]+$', '', venue)
+        
+        # 5. 移除版本信息
+        venue = re.sub(r'\s*(th|st|nd|rd)\s*(annual|international|conference|edition)?', '', venue)
+        venue = re.sub(r'\s*vol\.?\s*\d+', '', venue)
+        venue = re.sub(r'\s*no\.?\s*\d+', '', venue)
+        venue = re.sub(r'\s*pp\.?\s*\d+[-–]\d+', '', venue)
+        
+        # 6. 移除所有非字母数字字符
+        venue = re.sub(r'[^a-z0-9]', '', venue)
+        
+        normalized = venue.strip()
+        if original.lower().strip() != normalized:
+            logger.debug(f"[COREDict] 标准化: '{original}' -> '{normalized}'")
+        
+        return normalized
     
     def lookup(self, venue: str, threshold: float = 0.85) -> Optional[str]:
         """
@@ -382,33 +793,43 @@ class COREDict:
         if not venue:
             return None
         
+        logger.info(f"[COREDict] 🔍 查询评级: '{venue}'")
+        
         # 1. 精确匹配
         key = self._normalize(venue)
         if key in self._index:
-            return self._index[key]
+            result = self._index[key]
+            logger.info(f"[COREDict] ✅ 精确匹配: '{venue}' -> {result}")
+            return result
         
         # 2. 别名匹配
         for alias, canonical in VENUE_ALIASES.items():
             if self._normalize(alias) == key:
                 canonical_key = self._normalize(canonical)
                 if canonical_key in self._index:
-                    return self._index[canonical_key]
+                    result = self._index[canonical_key]
+                    logger.info(f"[COREDict] ✅ 别名匹配: '{venue}' -> '{canonical}' -> {result}")
+                    return result
         
         # 3. 模糊匹配
         if threshold > 0:
             best_match = None
             best_score = threshold
+            best_venue = None
             
             for indexed_venue, rank in self._index.items():
                 score = SequenceMatcher(None, key, indexed_venue).ratio()
                 if score > best_score:
                     best_score = score
                     best_match = rank
+                    best_venue = indexed_venue
             
             if best_match:
-                logger.debug(f"[COREDict] 模糊匹配: '{venue}' -> {best_match} (score: {best_score:.2f})")
+                logger.info(f"[COREDict] ✅ 模糊匹配: '{venue}' -> {best_match} (score: {best_score:.2f}, matched: '{best_venue}')")
                 return best_match
         
+        # 4. 未找到 - 强制打印警告
+        logger.warning(f"[COREDict] ❌ 未找到评级: '{venue}' (normalized: '{key}')")
         return None
 
 

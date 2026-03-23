@@ -85,22 +85,24 @@ async def sync_paper_citations(
         saved_count = 0
         for citing_paper in citations:
             try:
-                # 检查是否已存在
+                citing_title = citing_paper.get("title", "")
+                
+                # 检查是否已存在 - 使用正确的字段名 original_paper_id
                 existing = db.query(Citation).filter(
-                    Citation.paper_id == paper_id,
-                    Citation.title == citing_paper.get("title", "")
+                    Citation.original_paper_id == paper_id,
+                    Citation.citing_paper_title == citing_title
                 ).first()
                 
                 if existing:
                     continue
                 
-                # 创建引用记录
+                # 创建引用记录 - 使用正确的字段名
                 citation = Citation(
-                    paper_id=paper_id,
-                    title=citing_paper.get("title", ""),
-                    year=citing_paper.get("year"),
-                    venue=citing_paper.get("venue", ""),
-                    source="semantic_scholar"
+                    original_paper_id=paper_id,
+                    citing_paper_title=citing_title,
+                    citing_paper_venue=citing_paper.get("venue", ""),
+                    citing_year=citing_paper.get("year"),
+                    citing_doi=citing_paper.get("doi", "")
                 )
                 db.add(citation)
                 db.flush()  # 获取 ID
@@ -128,9 +130,9 @@ async def sync_paper_citations(
                 
                 saved_count += 1
                 result['citations'].append({
-                    'title': citation.title,
-                    'year': citation.year,
-                    'venue': citation.venue
+                    'title': citation.citing_paper_title,
+                    'year': citation.citing_year,
+                    'venue': citation.citing_paper_venue
                 })
                 
             except Exception as e:
