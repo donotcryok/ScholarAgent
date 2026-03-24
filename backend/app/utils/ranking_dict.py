@@ -607,11 +607,11 @@ class CCFDict:
         venue = re.sub(r'\s*\(\d{4}\)$', '', venue)  # (2024)
         venue = re.sub(r'\s*-\s*\d{4}$', '', venue)  # -2024
         
-        # 3. 移除罗马数字年份
-        venue = re.sub(r'\s*[ivxlc]+$', '', venue)  # XXIV
+        # 3. 移除罗马数字年份（必须有空格前缀，避免误删单词内部字母）
+        venue = re.sub(r'\s+[ivxlc]+$', '', venue)  # XXIV (需有空格前缀)
         
-        # 4. 移除版本信息
-        venue = re.sub(r'\s*(th|st|nd|rd)\s*(annual|international|conference|edition)?', '', venue)
+        # 4. 移除版本信息（序数词必须紧跟数字，避免误删单词内部字母如 systems -> syems）
+        venue = re.sub(r'\d+\s*(th|st|nd|rd)\s*(annual|international|conference|edition)?', '', venue)
         venue = re.sub(r'\s*vol\.?\s*\d+', '', venue)
         venue = re.sub(r'\s*no\.?\s*\d+', '', venue)
         venue = re.sub(r'\s*pp\.?\s*\d+[-–]\d+', '', venue)

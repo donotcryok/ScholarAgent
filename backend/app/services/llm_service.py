@@ -583,11 +583,23 @@ class LLMAgentService:
         model: Optional[str] = None,
         timeout: float = 120.0
     ):
-        """初始化（仅存储配置，不存储运行时状态）"""
+        """初始化（存储配置 + 初始化连接池客户端）"""
         self.api_key = api_key or settings.GLM_API_KEY
         self.base_url = base_url or settings.GLM_BASE_URL
         self.model = model or settings.GLM_MODEL
         self.timeout = timeout
+        
+        # 🚨 修复：初始化 AsyncOpenAI 客户端（连接池对象，不属于业务状态）
+        # client 是基础连接池，保留它不违反 Stateless 原则
+        if self.api_key:
+            self.client = AsyncOpenAI(
+                api_key=self.api_key,
+                base_url=self.base_url,
+                timeout=self.timeout
+            )
+        else:
+            self.client = None
+            logger.warning("⚠️ LLMAgentService initialized WITHOUT valid API Key - client is None")
         
         # 日志审计
         if self.api_key and len(self.api_key) > 8:

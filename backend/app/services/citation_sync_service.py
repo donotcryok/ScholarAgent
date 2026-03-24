@@ -1,6 +1,7 @@
 """
 引用数据同步服务
 负责从 Semantic Scholar 获取真实的引用数据
+支持双引擎兜底：Semantic Scholar -> Google Scholar
 """
 import json
 from typing import Dict, Any, Optional, List
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.models import Paper, Citation, Author, CitationAuthor
 from app.scraper.semantic_scholar import SemanticScholarScraper
+from app.scraper.google_scholar import GoogleScholarScraper
 
 
 async def sync_paper_citations(
@@ -76,9 +78,25 @@ async def sync_paper_citations(
         # 获取引用列表 - 这是关键！使用 citations API
         citations = await scraper.get_paper_citations(s2_paper_id, max_results=max_citations)
         
+        # 🚨 双引擎兜底：Semantic Scholar 无结果时，fallback 到 Google Scholar
+        if not citations:
+            logger.warning(f"[CitationSync] Semantic Scholar 返回 0 结果，尝试 Google Scholar 兜底...")
+            
+            try:
+                gs_scraper = GoogleScholarScraper(timeout=30)
+                gs_citations = await gs_scraper.get_citations_by_paper_title(paper.title, max_results=max_citations)
+                
+                if gs_citations:
+                    logger.info(f"[CitationSync] ✅ Google Scholar 兜底成功，获取 {len(gs_citations)} 条引用")
+                    citations = gs_citations
+                else:
+                    logger.warning(f"[CitationSync] Google Scholar 也无结果")
+            except Exception as gs_error:
+                logger.warning(f"[CitationSync] Google Scholar 兜底失败: {gs_error}")
+        
         if not citations:
             result['success'] = True
-            result['message'] = '该论文暂无引用数据'
+            result['message'] = '该论文暂无引用数据（双引擎均已尝试）'
             return result
         
         # 保存引用数据
