@@ -48,39 +48,46 @@ async def sync_paper_citations(
         
         logger.info(f"[CitationSync] 开始同步论文引用: {paper.title[:50]}")
         
-        # 初始化 Semantic Scholar 爬虫
-        scraper = SemanticScholarScraper(timeout=30)
-        
-        # 确定查询方式
+        # 🚨 双引擎策略：Semantic Scholar (主) → Google Scholar (备)
+        citations = []
         s2_paper_id = None
         
-        # 方式1: 使用 DOI 查询
-        if paper.doi:
-            logger.info(f"[CitationSync] 使用 DOI 查询: {paper.doi}")
-            paper_info = await scraper.get_paper_by_id(f"DOI:{paper.doi}")
-            if paper_info:
-                s2_paper_id = paper_info.get("paper_id")
+        # ========== 第一阶段：尝试 Semantic Scholar ==========
+        try:
+            scraper = SemanticScholarScraper(timeout=30)
+            
+            # 方式1: 使用 DOI 查询
+            if paper.doi:
+                logger.info(f"[CitationSync] 使用 DOI 查询: {paper.doi}")
+                paper_info = await scraper.get_paper_by_id(f"DOI:{paper.doi}")
+                if paper_info:
+                    s2_paper_id = paper_info.get("paper_id")
+            
+            # 方式2: 使用标题查询
+            if not s2_paper_id:
+                logger.info(f"[CitationSync] 使用标题查询")
+                paper_info = await scraper.get_paper_by_title(paper.title)
+                if paper_info:
+                    s2_paper_id = paper_info.get("paper_id")
+            
+            if s2_paper_id:
+                logger.info(f"[CitationSync] 找到 S2 Paper ID: {s2_paper_id}")
+                citations = await scraper.get_paper_citations(s2_paper_id, max_results=max_citations)
+                if citations:
+                    logger.info(f"[CitationSync] ✅ Semantic Scholar 成功获取 {len(citations)} 条引用")
+                else:
+                    logger.warning(f"[CitationSync] Semantic Scholar 返回 0 结果")
+            else:
+                logger.warning(f"[CitationSync] Semantic Scholar 未找到该论文")
+                
+        except Exception as s2_error:
+            # 🚨 关键修复：Semantic Scholar 失败时，不抛异常，而是记录并降级
+            logger.warning(f"[CitationSync] ⚠️ Semantic Scholar 失败 ({s2_error}), 准备降级到 Google Scholar...")
         
-        # 方式2: 使用标题查询
-        if not s2_paper_id:
-            logger.info(f"[CitationSync] 使用标题查询")
-            paper_info = await scraper.get_paper_by_title(paper.title)
-            if paper_info:
-                s2_paper_id = paper_info.get("paper_id")
-        
-        if not s2_paper_id:
-            result['message'] = '无法在 Semantic Scholar 找到该论文'
-            logger.warning(f"[CitationSync] {result['message']}")
-            return result
-        
-        logger.info(f"[CitationSync] 找到 S2 Paper ID: {s2_paper_id}")
-        
-        # 获取引用列表 - 这是关键！使用 citations API
-        citations = await scraper.get_paper_citations(s2_paper_id, max_results=max_citations)
-        
-        # 🚨 双引擎兜底：Semantic Scholar 无结果时，fallback 到 Google Scholar
+        # ========== 第二阶段：Google Scholar 兜底 ==========
+        # 条件：Semantic Scholar 失败或返回 0 结果
         if not citations:
-            logger.warning(f"[CitationSync] Semantic Scholar 返回 0 结果，尝试 Google Scholar 兜底...")
+            logger.info(f"[CitationSync] 🔄 正在回退到 Google Scholar (SerpApi)...")
             
             try:
                 gs_scraper = GoogleScholarScraper(timeout=30)
@@ -91,9 +98,11 @@ async def sync_paper_citations(
                     citations = gs_citations
                 else:
                     logger.warning(f"[CitationSync] Google Scholar 也无结果")
+                    
             except Exception as gs_error:
-                logger.warning(f"[CitationSync] Google Scholar 兜底失败: {gs_error}")
+                logger.error(f"[CitationSync] ❌ Google Scholar 兜底也失败: {gs_error}")
         
+        # ========== 第三阶段：双引擎都失败 ==========
         if not citations:
             result['success'] = True
             result['message'] = '该论文暂无引用数据（双引擎均已尝试）'
