@@ -30,6 +30,8 @@ CCF_DICT = {
             'SIGGRAPH', 'CHI', 'UIST',
             # EDA/设计自动化
             'DAC',  # Design Automation Conference - CCF-A
+            # 实时系统
+            'RTSS',  # IEEE Real-Time Systems Symposium - CCF-A
             # 理论
             'STOC', 'FOCS', 'SODA', 'LICS',
         ],
@@ -48,6 +50,8 @@ CCF_DICT = {
             # EDA/设计自动化
             'ICCAD',  # International Conference on Computer-Aided Design - CCF-B
             'DATE',   # Design, Automation and Test in Europe - CCF-B
+            # 实时系统
+            'RTAS',   # IEEE Real-Time and Embedded Technology and Applications Symposium - CCF-B
             # 理论
             'ICALP', 'STACS', 'MFCS', 'LICS', 'CSL', 'CONCUR',
         ],
@@ -426,6 +430,36 @@ VENUE_ALIASES = {
     'Real-Time and Network Systems': 'RTNS',
     'International Conference on Real-Time and Network Systems': 'RTNS',
     'RTNS Conference': 'RTNS',
+    
+    # DAC (Design Automation Conference) - CCF-A
+    'Design Automation Conference': 'DAC',
+    'ACM Design Automation Conference': 'DAC',
+    'ACM/IEEE Design Automation Conference': 'DAC',
+    
+    # ICCAD (International Conference on Computer-Aided Design) - CCF-B
+    'International Conference on Computer-Aided Design': 'ICCAD',
+    'IEEE/ACM International Conference on Computer-Aided Design': 'ICCAD',
+    'International Conference On Computer Aided Design': 'ICCAD',
+    'Computer-Aided Design': 'ICCAD',
+    
+    # DATE (Design, Automation and Test in Europe) - CCF-B
+    'Design, Automation and Test in Europe': 'DATE',
+    'Design Automation and Test in Europe': 'DATE',
+    'Design, Automation & Test in Europe': 'DATE',
+    
+    # RTSS (IEEE Real-Time Systems Symposium) - CCF-A
+    'IEEE Real-Time Systems Symposium': 'RTSS',
+    'Real-Time Systems Symposium': 'RTSS',
+    'Real Time Systems Symposium': 'RTSS',
+    
+    # RTAS (IEEE Real-Time and Embedded Technology and Applications Symposium) - CCF-B
+    'IEEE Real-Time and Embedded Technology and Applications Symposium': 'RTAS',
+    'Real-Time and Embedded Technology and Applications Symposium': 'RTAS',
+    'Real Time Technology and Applications Symposium': 'RTAS',
+    
+    # Journal of Systems Architecture - CCF-B
+    'Journal of Systems Architecture': 'JSA',
+    'JSA': 'JSA',
     
     # ==================== 期刊别名 ====================
     # TPAMI

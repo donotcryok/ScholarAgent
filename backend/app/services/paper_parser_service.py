@@ -50,7 +50,32 @@ class PaperParserService:
         self.semantic_scholar_key = self._get_setting("SEMANTIC_SCHOLAR_KEY")
     
     def _get_setting(self, key: str) -> Optional[str]:
-        """从数据库或环境变量获取设置"""
+        """
+        从数据库或环境变量获取设置
+        
+        ⚠️ 重要：对于敏感的 API Key，优先使用环境变量！
+        数据库中的设置可能是旧值，会导致 401 错误。
+        """
+        from app.config import settings as env_settings
+        
+        # 🚨 API Keys 优先从环境变量读取，避免数据库旧值覆盖
+        API_KEY_FIELDS = {"GLM_API_KEY", "SERPAPI_KEY", "SEMANTIC_SCHOLAR_KEY"}
+        
+        if key in API_KEY_FIELDS:
+            # 优先使用环境变量
+            env_value = getattr(env_settings, key, None)
+            if env_value:
+                return env_value
+            # 环境变量没有才查数据库
+            if self.db:
+                setting = self.db.query(SystemSettings).filter(
+                    SystemSettings.setting_key == key
+                ).first()
+                if setting and setting.setting_value:
+                    return setting.setting_value
+            return None
+        
+        # 其他设置：数据库优先
         if self.db:
             setting = self.db.query(SystemSettings).filter(
                 SystemSettings.setting_key == key
@@ -59,8 +84,7 @@ class PaperParserService:
                 return setting.setting_value
         
         # 回退到环境变量
-        from app.config import settings
-        return getattr(settings, key, None)
+        return getattr(env_settings, key, None)
     
     def detect_input_type(self, query: str) -> Tuple[str, str]:
         """
