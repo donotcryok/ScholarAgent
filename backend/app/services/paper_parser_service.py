@@ -13,6 +13,7 @@ import re
 from typing import Optional, Dict, Any, List, Tuple
 from loguru import logger
 from sqlalchemy.orm import Session
+from openai import AuthenticationError, RateLimitError, APIConnectionError, APIStatusError
 
 from app.models.models import SystemSettings
 from app.scraper.google_scholar import GoogleScholarScraper
@@ -386,8 +387,37 @@ CCF 评级参考（计算机领域常见会议）：
                 logger.info(f"[PaperParser] LLM 提取成功: {metadata.get('title', '')[:50]}")
                 return self._merge_metadata(paper_info, metadata, original_title)
             
+        except AuthenticationError as e:
+            # 🚨 致命错误：API Key 无效或已过期
+            logger.error("=" * 60)
+            logger.error("🚨 [致命错误] LLM API Key 无效或已过期！")
+            logger.error(f"   错误详情: {e}")
+            logger.error("   请检查 .env 文件中的 GLM_API_KEY 配置")
+            logger.error("=" * 60)
+            # 安全降级：移交给本地字典
+            logger.warning("[PaperParser] 降级到本地字典匹配...")
+            
+        except RateLimitError as e:
+            # ⚠️ 配额耗尽
+            logger.error("=" * 60)
+            logger.error("⚠️ [配额警告] LLM API 配额已耗尽！")
+            logger.error(f"   错误详情: {e}")
+            logger.error("=" * 60)
+            logger.warning("[PaperParser] 降级到本地字典匹配...")
+            
+        except APIConnectionError as e:
+            # 🔌 网络连接失败
+            logger.error(f"[PaperParser] LLM API 连接失败: {e}")
+            logger.warning("[PaperParser] 降级到本地字典匹配...")
+            
+        except APIStatusError as e:
+            # 其他 API 状态错误 (如 500, 502, 503)
+            logger.error(f"[PaperParser] LLM API 状态错误 ({e.status_code}): {e}")
+            logger.warning("[PaperParser] 降级到本地字典匹配...")
+            
         except Exception as e:
             logger.error(f"[PaperParser] LLM 提取失败: {e}")
+            logger.warning("[PaperParser] 降级到本地字典匹配...")
         
         return self._build_basic_metadata(paper_info, original_title)
     

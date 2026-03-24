@@ -28,6 +28,8 @@ CCF_DICT = {
             'SOSP', 'OSDI', 'ASPLOS', 'PLDI', 'CGO', 'PPoPP', 'SC',
             'SIGCOMM', 'MobiCom', 'INFOCOM', 'NDSS', 'IEEE S&P', 'CCS', 'USENIX Security',
             'SIGGRAPH', 'CHI', 'UIST',
+            # EDA/设计自动化
+            'DAC',  # Design Automation Conference - CCF-A
             # 理论
             'STOC', 'FOCS', 'SODA', 'LICS',
         ],
@@ -43,6 +45,9 @@ CCF_DICT = {
             'SIGMETRICS', 'IMC', 'CoNEXT', 'ICNP', 'MobiSys', 'SenSys', 'SECON',
             'DSN', 'SRP', 'RAID', 'ACSAC',
             'VR', 'TVCG', 'IUI', 'CSCW',
+            # EDA/设计自动化
+            'ICCAD',  # International Conference on Computer-Aided Design - CCF-B
+            'DATE',   # Design, Automation and Test in Europe - CCF-B
             # 理论
             'ICALP', 'STACS', 'MFCS', 'LICS', 'CSL', 'CONCUR',
         ],
@@ -629,9 +634,37 @@ class CCFDict:
         
         return normalized
     
+    def _extract_acronym(self, venue: str) -> Optional[str]:
+        """
+        智能提取括号内的会议/期刊简称
+        
+        例如：从 "2020 IEEE/ACM International Conference On Computer Aided Design (ICCAD)"
+             提取 "ICCAD"
+        
+        Args:
+            venue: 期刊/会议全称
+            
+        Returns:
+            括号内的简称（大写），如果没有则返回 None
+        """
+        if not venue:
+            return None
+        
+        # 匹配括号内的 3-10 字母简称（大写）
+        # 例如：(ICCAD), (DAC), (CVPR), (NeurIPS)
+        match = re.search(r'\(([A-Za-z][A-Za-z\-]{2,9})\)', venue)
+        if match:
+            acronym = match.group(1).upper()
+            logger.debug(f"[CCFDict] 🎯 提取括号简称: '{venue}' -> '{acronym}'")
+            return acronym
+        
+        return None
+    
     def lookup(self, venue: str, threshold: float = 0.85) -> Optional[str]:
         """
         查找期刊/会议的 CCF 评级
+        
+        v6.0.0 新增：智能括号提取法 - 优先匹配括号内的简称
         
         Args:
             venue: 期刊/会议名
@@ -645,14 +678,31 @@ class CCFDict:
         
         logger.info(f"[CCFDict] 🔍 查询评级: '{venue}'")
         
-        # 1. 精确匹配
+        # 🎯 Step 0: 智能括号提取法 - 优先匹配括号内的简称
+        acronym = self._extract_acronym(venue)
+        if acronym:
+            # 直接用简称去索引里找
+            acronym_key = self._normalize(acronym)
+            if acronym_key in self._index:
+                result = self._index[acronym_key]
+                logger.info(f"[CCFDict] ✅ 括号简称匹配: '{venue}' -> '{acronym}' -> {result}")
+                return result
+            
+            # 简称可能在 CCF_DICT 原始列表中（大写）
+            for category, ranks in CCF_DICT.items():
+                for rank, venues_list in ranks.items():
+                    if acronym in venues_list:
+                        logger.info(f"[CCFDict] ✅ 括号简称直接匹配: '{venue}' -> '{acronym}' -> {rank}")
+                        return rank
+        
+        # Step 1: 精确匹配
         key = self._normalize(venue)
         if key in self._index:
             result = self._index[key]
             logger.info(f"[CCFDict] ✅ 精确匹配: '{venue}' -> {result}")
             return result
         
-        # 2. 别名匹配
+        # Step 2: 别名匹配
         for alias, canonical in VENUE_ALIASES.items():
             if self._normalize(alias) == key:
                 canonical_key = self._normalize(canonical)
@@ -661,7 +711,7 @@ class CCFDict:
                     logger.info(f"[CCFDict] ✅ 别名匹配: '{venue}' -> '{canonical}' -> {result}")
                     return result
         
-        # 3. 模糊匹配
+        # Step 3: 模糊匹配
         if threshold > 0:
             best_match = None
             best_score = threshold
@@ -678,7 +728,7 @@ class CCFDict:
                 logger.info(f"[CCFDict] ✅ 模糊匹配: '{venue}' -> {best_match} (score: {best_score:.2f}, matched: '{best_venue}')")
                 return best_match
         
-        # 4. 未找到 - 强制打印警告
+        # Step 4: 未找到 - 强制打印警告
         logger.warning(f"[CCFDict] ❌ 未找到评级: '{venue}' (normalized: '{key}')")
         return None
     
