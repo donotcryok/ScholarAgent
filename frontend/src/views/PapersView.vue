@@ -1,52 +1,90 @@
 <template>
-  <div class="flex gap-6">
+  <div class="flex flex-col lg:flex-row gap-4 lg:gap-6">
+    <!-- 移动端作者筛选按钮 -->
+    <button
+      @click="showMobileSidebar = true"
+      class="lg:hidden fixed bottom-6 right-6 z-40 w-14 h-14 bg-indigo-600 text-white rounded-full shadow-lg flex items-center justify-center hover:bg-indigo-700 transition-colors"
+    >
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+      </svg>
+      <span v-if="selectedAuthorId" class="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">1</span>
+    </button>
+
+    <!-- 移动端侧边栏遮罩 -->
+    <Transition name="fade">
+      <div
+        v-if="showMobileSidebar"
+        class="lg:hidden fixed inset-0 bg-black/50 z-40"
+        @click="showMobileSidebar = false"
+      ></div>
+    </Transition>
+
     <!-- 左侧作者导航侧边栏 -->
-    <div class="w-64 flex-shrink-0">
-      <div class="bg-white rounded-lg shadow p-4 sticky top-6">
-        <h3 class="text-sm font-semibold text-gray-900 mb-3 flex items-center">
-          <span class="mr-2">👥</span>
-          作者视图
-        </h3>
-        
-        <!-- 全部论文 -->
-        <button
-          @click="filterByAuthor(null)"
-          class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors mb-1"
-          :class="selectedAuthorId === null ? 'bg-indigo-100 text-indigo-700 font-medium' : 'hover:bg-gray-100 text-gray-700'"
-        >
-          <span class="flex items-center justify-between">
-            <span>全部论文</span>
-            <span class="text-xs text-gray-500">{{ total }}</span>
-          </span>
-        </button>
-        
-        <!-- 作者列表 -->
-        <div v-if="authorStats.length > 0" class="mt-2 max-h-96 overflow-y-auto">
+    <Transition name="slide">
+      <div
+        v-show="showMobileSidebar || true"
+        :class="[
+          'fixed lg:relative inset-y-0 left-0 z-50 lg:z-auto w-72 lg:w-64 flex-shrink-0 transform lg:transform-none transition-transform lg:transition-none duration-300 ease-in-out',
+          showMobileSidebar ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        ]"
+      >
+        <div class="bg-white rounded-lg shadow p-4 sticky top-6 h-full lg:h-auto overflow-y-auto">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-gray-900 flex items-center">
+              <span class="mr-2">👥</span>
+              作者视图
+            </h3>
+            <button
+              @click="showMobileSidebar = false"
+              class="lg:hidden p-1 text-gray-400 hover:text-gray-600"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              </svg>
+            </button>
+          </div>
+          
+          <!-- 全部论文 -->
           <button
-            v-for="author in authorStats"
-            :key="author.id"
-            @click="filterByAuthor(author.id)"
+            @click="filterByAuthor(null); showMobileSidebar = false"
             class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors mb-1"
-            :class="selectedAuthorId === author.id ? 'bg-indigo-100 text-indigo-700 font-medium' : 'hover:bg-gray-100 text-gray-700'"
+            :class="selectedAuthorId === null ? 'bg-indigo-100 text-indigo-700 font-medium' : 'hover:bg-gray-100 text-gray-700'"
           >
             <span class="flex items-center justify-between">
-              <span class="flex items-center gap-1">
-                <span v-if="author.is_big_shot" class="text-yellow-500">⭐</span>
-                <span class="truncate">{{ author.name }}</span>
-              </span>
-              <span class="text-xs text-gray-500">{{ author.paper_count }}篇</span>
+              <span>全部论文</span>
+              <span class="text-xs text-gray-500">{{ total }}</span>
             </span>
           </button>
-        </div>
-        
-        <div v-else-if="!loading" class="text-center text-gray-400 text-sm py-4">
-          暂无作者数据
+          
+          <!-- 作者列表 -->
+          <div v-if="authorStats.length > 0" class="mt-2 max-h-96 overflow-y-auto">
+            <button
+              v-for="author in authorStats"
+              :key="author.id"
+              @click="filterByAuthor(author.id); showMobileSidebar = false"
+              class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors mb-1"
+              :class="selectedAuthorId === author.id ? 'bg-indigo-100 text-indigo-700 font-medium' : 'hover:bg-gray-100 text-gray-700'"
+            >
+              <span class="flex items-center justify-between">
+                <span class="flex items-center gap-1">
+                  <span v-if="author.is_big_shot" class="text-yellow-500">⭐</span>
+                  <span class="truncate">{{ author.name }}</span>
+                </span>
+                <span class="text-xs text-gray-500">{{ author.paper_count }}篇</span>
+              </span>
+            </button>
+          </div>
+          
+          <div v-else-if="!loading" class="text-center text-gray-400 text-sm py-4">
+            暂无作者数据
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
     
     <!-- 右侧主内容区 -->
-    <div class="flex-1 space-y-6">
+    <div class="flex-1 space-y-4 lg:space-y-6 min-w-0">
       <!-- 页面标题 -->
       <div class="flex justify-between items-center">
       <div>
@@ -68,21 +106,75 @@
     <div class="bg-white rounded-lg shadow p-4">
       <div class="flex flex-wrap gap-4">
         <!-- 搜索框 -->
-        <div class="flex-1 min-w-64">
+        <div class="flex-1 min-w-64 relative">
           <div class="relative">
-            <input 
+            <input
               v-model="searchQuery"
-              type="text" 
-              placeholder="搜索论文标题或会议..." 
-              class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              type="text"
+              placeholder="搜索论文标题或会议..."
+              class="w-full pl-10 pr-10 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               @input="debouncedSearch"
+              @focus="showSearchHistory = true"
+              @blur="hideSearchHistory"
+              @keydown.enter="handleSearchSubmit"
             />
             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
               <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
               </svg>
             </div>
+            <!-- 清除按钮 -->
+            <button
+              v-if="searchQuery"
+              @click="clearSearch"
+              class="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
+            >
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+              </svg>
+            </button>
           </div>
+          
+          <!-- 搜索历史下拉 -->
+          <Transition name="dropdown">
+            <div
+              v-if="showSearchHistory && searchHistory.length > 0 && !searchQuery"
+              class="absolute top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-10 max-h-64 overflow-y-auto"
+            >
+              <div class="px-3 py-2 flex items-center justify-between border-b border-gray-100">
+                <span class="text-xs text-gray-500 font-medium">搜索历史</span>
+                <button
+                  @click="clearSearchHistory"
+                  class="text-xs text-gray-400 hover:text-red-500 transition-colors"
+                >
+                  清空
+                </button>
+              </div>
+              <div class="py-1">
+                <button
+                  v-for="(item, index) in searchHistory"
+                  :key="index"
+                  @mousedown.prevent="applyHistorySearch(item)"
+                  class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center justify-between group transition-colors"
+                >
+                  <span class="flex items-center">
+                    <svg class="w-4 h-4 mr-2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    {{ item }}
+                  </span>
+                  <button
+                    @mousedown.stop="removeHistoryItem(item)"
+                    class="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-all"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                  </button>
+                </button>
+              </div>
+            </div>
+          </Transition>
         </div>
 
         <!-- CCF评级筛选 -->
@@ -373,7 +465,7 @@
                     📊 查看引用
                   </button>
                   <button
-                    @click="deletePaper(paper.id); activeDropdown = null"
+                    @click="confirmDeletePaper(paper.id)"
                     class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
                   >
                     🗑️ 删除
@@ -606,23 +698,45 @@
         <!-- 自动解析模式 -->
         <div v-if="addMode === 'auto'" class="space-y-4">
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2">论文标题 *</label>
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+              论文标题 <span class="text-red-500">*</span>
+            </label>
             <div class="flex gap-2">
-              <input
-                v-model="autoPaperTitle"
-                type="text"
-                placeholder="输入论文标题，系统将自动获取元数据..."
-                class="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <div class="flex-1 relative">
+                <input
+                  v-model="autoPaperTitle"
+                  type="text"
+                  placeholder="输入论文标题，系统将自动获取元数据..."
+                  :class="['w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 transition-colors',
+                           autoPaperTitleError ? 'border-red-300 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-indigo-500 focus:border-indigo-500']"
+                  @blur="validateAutoTitle"
+                  @input="autoPaperTitleError = ''"
+                />
+                <p v-if="autoPaperTitleError" class="text-xs text-red-500 mt-1 flex items-center">
+                  <svg class="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                  </svg>
+                  {{ autoPaperTitleError }}
+                </p>
+              </div>
               <button
                 @click="previewParse"
                 :disabled="!autoPaperTitle || parsing"
-                class="px-4 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 disabled:opacity-50 transition"
+                class="px-4 py-2 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-md hover:from-indigo-600 hover:to-purple-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center"
               >
-                {{ parsing ? '解析中...' : '预览' }}
+                <svg v-if="parsing" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                {{ parsing ? '解析中' : '预览' }}
               </button>
             </div>
-            <p class="text-xs text-gray-500 mt-1">系统将从 Semantic Scholar / Google Scholar 获取论文信息</p>
+            <p class="text-xs text-gray-500 mt-1 flex items-center">
+              <svg class="w-3 h-3 mr-1 text-indigo-500" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
+              </svg>
+              系统将从 Semantic Scholar / Google Scholar 获取论文信息
+            </p>
           </div>
 
           <!-- 解析预览结果 -->
@@ -707,13 +821,26 @@
         <form v-else @submit.prevent="addPaper">
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700">论文标题 *</label>
-              <input
-                v-model="newPaper.title"
-                type="text"
-                required
-                class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <label class="block text-sm font-medium text-gray-700">
+                论文标题 <span class="text-red-500">*</span>
+              </label>
+              <div class="mt-1 relative">
+                <input
+                  v-model="newPaper.title"
+                  type="text"
+                  required
+                  :class="['block w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 transition-colors',
+                           manualTitleError ? 'border-red-300 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-indigo-500 focus:border-indigo-500']"
+                  @blur="validateManualTitle"
+                  @input="manualTitleError = ''"
+                />
+                <p v-if="manualTitleError" class="text-xs text-red-500 mt-1 flex items-center">
+                  <svg class="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                  </svg>
+                  {{ manualTitleError }}
+                </p>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div>
@@ -1133,6 +1260,17 @@
       </div>
     </div>
   </div>
+
+  <!-- 删除确认对话框 -->
+  <ConfirmDialog
+    v-model="showDeleteConfirm"
+    type="danger"
+    title="删除论文"
+    message="确定要删除这篇论文吗？此操作不可撤销。"
+    confirm-text="删除"
+    cancel-text="取消"
+    @confirm="handleDeleteConfirm"
+  />
 </template>
 
 <script setup>
@@ -1140,10 +1278,17 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getPapers, createPaper, createPaperAuto, createPaperFromPreview, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar, getScholarInsights, getPaperBibTeX } from '../api'
 import { toast } from '../composables/useToast'
+import { useSearchHistory } from '../composables/useSearchHistory'
 import SkeletonLoader from '../components/SkeletonLoader.vue'
 import EmptyState from '../components/EmptyState.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const router = useRouter()
+
+// 搜索历史
+const { addSearchQuery, clearHistory: clearSearchHistoryStore, removeQuery, getHistory } = useSearchHistory()
+const searchHistory = ref([])
+const showSearchHistory = ref(false)
 
 const papers = ref([])
 const loading = ref(false)
@@ -1154,6 +1299,7 @@ const searchQuery = ref('')
 const ccfFilter = ref('')
 const coreFilter = ref('')
 const showAddModal = ref(false)
+const showMobileSidebar = ref(false)
 
 // 作者侧边栏相关状态
 const authorStats = ref([])
@@ -1165,6 +1311,10 @@ const isDragging = ref(false)
 // BibTeX 复制状态
 const bibtexLoadingId = ref(null)
 const uploading = ref(false)
+
+// 删除确认对话框状态
+const showDeleteConfirm = ref(false)
+const paperToDelete = ref(null)
 const uploadProgress = ref(0)
 const uploadResults = ref([])
 const uploadErrors = ref([])
@@ -1174,9 +1324,39 @@ const addMode = ref('auto')
 
 // 自动解析相关状态
 const autoPaperTitle = ref('')
+const autoPaperTitleError = ref('')
 const parsePreview = ref(null)
 const parsing = ref(false)
 const adding = ref(false)
+
+// 表单验证函数
+const validateAutoTitle = () => {
+  if (!autoPaperTitle.value || !autoPaperTitle.value.trim()) {
+    autoPaperTitleError.value = '请输入论文标题'
+    return false
+  }
+  if (autoPaperTitle.value.trim().length < 3) {
+    autoPaperTitleError.value = '论文标题至少需要3个字符'
+    return false
+  }
+  autoPaperTitleError.value = ''
+  return true
+}
+
+// 手动输入表单验证
+const manualTitleError = ref('')
+const validateManualTitle = () => {
+  if (!newPaper.value.title || !newPaper.value.title.trim()) {
+    manualTitleError.value = '请输入论文标题'
+    return false
+  }
+  if (newPaper.value.title.trim().length < 3) {
+    manualTitleError.value = '论文标题至少需要3个字符'
+    return false
+  }
+  manualTitleError.value = ''
+  return true
+}
 
 // AbortController 用于取消请求
 const abortController = ref(null)
@@ -1247,6 +1427,48 @@ const debouncedSearch = () => {
     page.value = 1
     loadPapers()
   }, 300)
+}
+
+// 搜索历史相关方法
+const hideSearchHistory = () => {
+  // 延迟隐藏，以便点击事件可以触发
+  setTimeout(() => {
+    showSearchHistory.value = false
+  }, 200)
+}
+
+const applyHistorySearch = (query) => {
+  searchQuery.value = query
+  showSearchHistory.value = false
+  page.value = 1
+  loadPapers()
+}
+
+const clearSearch = () => {
+  searchQuery.value = ''
+  page.value = 1
+  loadPapers()
+}
+
+const handleSearchSubmit = () => {
+  if (searchQuery.value.trim()) {
+    addSearchQuery(searchQuery.value.trim())
+    searchHistory.value = getHistory()
+  }
+  showSearchHistory.value = false
+  page.value = 1
+  loadPapers()
+}
+
+const clearSearchHistory = () => {
+  clearSearchHistoryStore()
+  searchHistory.value = []
+  toast.success('搜索历史已清空')
+}
+
+const removeHistoryItem = (item) => {
+  removeQuery(item)
+  searchHistory.value = getHistory()
 }
 
 // 加载论文列表
@@ -1324,6 +1546,11 @@ const cleanPaperData = (data) => {
 
 // 添加论文（手动模式）
 const addPaper = async () => {
+  // 验证表单
+  if (!validateManualTitle()) {
+    return
+  }
+  
   adding.value = true
   try {
     // 清洗数据后再发送
@@ -1338,12 +1565,14 @@ const addPaper = async () => {
         ccf_rank: '',
         core_rank: ''
       }
+      manualTitleError.value = ''
       loadPapers()
       loadAuthorStats()
+      toast.success('论文添加成功')
     }
   } catch (error) {
     console.error('Failed to add paper:', error)
-    alert('添加失败，请稍后重试')
+    toast.error('添加失败，请稍后重试')
   } finally {
     adding.value = false
   }
@@ -1365,7 +1594,8 @@ const cancelCurrentRequest = () => {
 
 // 预览解析 - 先搜索候选列表
 const previewParse = async () => {
-  if (!autoPaperTitle.value) return
+  // 验证输入
+  if (!validateAutoTitle()) return
   
   // 取消之前的请求
   cancelCurrentRequest()
@@ -1553,15 +1783,24 @@ const closeAddModal = () => {
 }
 
 // 删除论文
-const deletePaper = async (id) => {
-  if (!confirm('确定要删除这篇论文吗？')) return
+const confirmDeletePaper = (id) => {
+  paperToDelete.value = id
+  showDeleteConfirm.value = true
+  activeDropdown.value = null
+}
+
+const handleDeleteConfirm = async () => {
+  if (!paperToDelete.value) return
   
   try {
-    await deletePaperApi(id)
+    await deletePaperApi(paperToDelete.value)
+    toast.success('论文已删除')
     loadPapers()
   } catch (error) {
     console.error('Failed to delete paper:', error)
-    alert('删除失败，请稍后重试')
+    toast.error('删除失败，请稍后重试')
+  } finally {
+    paperToDelete.value = null
   }
 }
 
@@ -1974,6 +2213,9 @@ onMounted(() => {
   loadPapers()
   loadAuthorStats()
   
+  // 初始化搜索历史
+  searchHistory.value = getHistory()
+  
   // 添加全局点击事件监听器，用于关闭下拉菜单和右键菜单
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.dropdown-container')) {
@@ -1993,3 +2235,40 @@ onUnmounted(() => {
   document.removeEventListener('keydown', handleKeyboardNavigation)
 })
 </script>
+
+<style scoped>
+/* 搜索历史下拉动画 */
+.dropdown-enter-active,
+.dropdown-leave-active {
+  transition: all 0.2s ease;
+}
+
+.dropdown-enter-from,
+.dropdown-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+/* 移动端侧边栏动画 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.slide-enter-active,
+.slide-leave-active {
+  transition: transform 0.3s ease;
+}
+
+@media (min-width: 1024px) {
+  .slide-enter-active,
+  .slide-leave-active {
+    transition: none;
+  }
+}
+</style>

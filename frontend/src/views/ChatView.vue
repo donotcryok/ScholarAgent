@@ -4,14 +4,14 @@
     <div class="bg-white border-b border-gray-200 px-6 py-4">
       <div class="flex items-center justify-between">
         <div class="flex items-center">
-          <router-link
-            to="/papers"
-            class="mr-4 text-gray-400 hover:text-gray-600"
+          <button
+            @click="goBack"
+            class="mr-4 text-gray-400 hover:text-indigo-600 transition-colors group"
           >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
             </svg>
-          </router-link>
+          </button>
           <div>
             <h1 class="text-lg font-semibold text-gray-900">🤖 AI 研讨室</h1>
             <p v-if="paper" class="text-sm text-gray-500">{{ paper.title }}</p>
@@ -187,10 +187,11 @@
 
 <script setup>
 import { ref, onMounted, nextTick, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getPaper, aiChatStream, getChatHistory, clearChatHistory } from '../api'
 
 const route = useRoute()
+const router = useRouter()
 const loading = ref(true)
 const paper = ref(null)
 const messages = ref([])
@@ -209,6 +210,11 @@ const suggestions = [
   '这篇论文有什么局限性？',
   '相关领域还有哪些重要工作？'
 ]
+
+// 返回论文列表
+const goBack = () => {
+  router.push('/papers')
+}
 
 // 加载论文信息
 const loadPaper = async () => {

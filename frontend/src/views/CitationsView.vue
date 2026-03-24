@@ -2,15 +2,15 @@
   <div class="space-y-6">
     <!-- 返回按钮 -->
     <div class="flex justify-between items-center">
-      <router-link
-        to="/papers"
-        class="inline-flex items-center text-sm text-gray-500 hover:text-gray-700"
+      <button
+        @click="goBack"
+        class="inline-flex items-center text-sm text-gray-500 hover:text-indigo-600 transition-colors group"
       >
-        <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-4 h-4 mr-1 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
         </svg>
         返回论文列表
-      </router-link>
+      </button>
       
       <!-- 同步数据按钮 - 右上角紫色按钮 -->
       <button
@@ -289,11 +289,12 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick, computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getPaperCitations, syncFromScholar } from '../api'
 import * as echarts from 'echarts'
 
 const route = useRoute()
+const router = useRouter()
 const loading = ref(true)
 const citationData = ref(null)
 const syncing = ref(false)
@@ -308,6 +309,11 @@ const hasGraphData = computed(() => {
          citationData.value.citations && 
          citationData.value.citations.length > 0
 })
+
+// 返回论文列表
+const goBack = () => {
+  router.push('/papers')
+}
 
 // 加载引用数据
 const loadCitations = async () => {
