@@ -87,6 +87,30 @@ async def sync_paper_citations(
             try:
                 citing_title = citing_paper.get("title", "")
                 
+                # 🛡️ 防止自己引用自己 - 标题完全一致或高度相似
+                if citing_title and paper.title:
+                    citing_title_normalized = citing_title.lower().strip()
+                    paper_title_normalized = paper.title.lower().strip()
+                    
+                    # 标题完全一致 -> 丢弃
+                    if citing_title_normalized == paper_title_normalized:
+                        logger.warning(f"[CitationSync] 跳过自引用: {citing_title[:50]}")
+                        continue
+                    
+                    # 标题高度相似 (>90%) -> 丢弃
+                    from difflib import SequenceMatcher
+                    similarity = SequenceMatcher(None, citing_title_normalized, paper_title_normalized).ratio()
+                    if similarity > 0.9:
+                        logger.warning(f"[CitationSync] 跳过相似标题(相似度{similarity:.0%}): {citing_title[:50]}")
+                        continue
+                
+                # 🛡️ 防止自己引用自己 - 外部 ID 一致
+                citing_s2_id = citing_paper.get("paper_id") or citing_paper.get("s2_paper_id")
+                if citing_s2_id and paper.s2_paper_id:
+                    if citing_s2_id == paper.s2_paper_id:
+                        logger.warning(f"[CitationSync] 跳过相同 S2 ID 的自引用: {citing_s2_id}")
+                        continue
+                
                 # 检查是否已存在 - 使用正确的字段名 original_paper_id
                 existing = db.query(Citation).filter(
                     Citation.original_paper_id == paper_id,

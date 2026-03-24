@@ -162,14 +162,40 @@ async def sync_from_scholar(
         logger.info(f"[同步] 开始写入数据库，共 {len(citations)} 条引用...")
         
         for idx, citation_data in enumerate(citations):
+            citing_title = citation_data.get('citing_paper_title', '')
+            
+            # 🛡️ 防止自己引用自己 - 标题完全一致或高度相似
+            if citing_title and paper.title:
+                citing_title_normalized = citing_title.lower().strip()
+                paper_title_normalized = paper.title.lower().strip()
+                
+                # 标题完全一致 -> 丢弃
+                if citing_title_normalized == paper_title_normalized:
+                    logger.warning(f"[同步] 跳过自引用: {citing_title[:50]}")
+                    continue
+                
+                # 标题高度相似 (>90%) -> 丢弃
+                from difflib import SequenceMatcher
+                similarity = SequenceMatcher(None, citing_title_normalized, paper_title_normalized).ratio()
+                if similarity > 0.9:
+                    logger.warning(f"[同步] 跳过相似标题(相似度{similarity:.0%}): {citing_title[:50]}")
+                    continue
+            
+            # 🛡️ 防止自己引用自己 - 外部 ID 一致
+            citing_s2_id = citation_data.get('s2_paper_id') or citation_data.get('paper_id')
+            if citing_s2_id and paper.s2_paper_id:
+                if citing_s2_id == paper.s2_paper_id:
+                    logger.warning(f"[同步] 跳过相同 S2 ID 的自引用: {citing_s2_id}")
+                    continue
+            
             # 检查是否已存在（避免重复）
             existing = db.query(Citation).filter(
                 Citation.original_paper_id == paper.id,
-                Citation.citing_paper_title == citation_data.get('citing_paper_title', '')
+                Citation.citing_paper_title == citing_title
             ).first()
             
             if existing:
-                logger.debug(f"[同步] 引用已存在，跳过: {citation_data.get('citing_paper_title', '')[:30]}...")
+                logger.debug(f"[同步] 引用已存在，跳过: {citing_title[:30]}...")
                 continue
             
             # 创建 Citation 记录

@@ -151,11 +151,11 @@
                 </button>
               </div>
               <div class="py-1">
-                <button
+                <div
                   v-for="(item, index) in searchHistory"
                   :key="index"
                   @mousedown.prevent="applyHistorySearch(item)"
-                  class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center justify-between group transition-colors"
+                  class="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center justify-between group transition-colors cursor-pointer"
                 >
                   <span class="flex items-center">
                     <svg class="w-4 h-4 mr-2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -163,15 +163,15 @@
                     </svg>
                     {{ item }}
                   </span>
-                  <button
+                  <span
                     @mousedown.stop="removeHistoryItem(item)"
-                    class="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-all"
+                    class="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-all cursor-pointer"
                   >
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                     </svg>
-                  </button>
-                </button>
+                  </span>
+                </div>
               </div>
             </div>
           </Transition>
@@ -1616,13 +1616,9 @@ const previewParse = async () => {
     if (response.code === 200 && response.data?.candidates?.length > 0) {
       candidates.value = response.data.candidates
       
-      // 如果只有一个候选，直接选中
-      if (candidates.value.length === 1) {
-        await selectCandidate(candidates.value[0])
-      } else {
-        // 多个候选，显示选择弹窗
-        showCandidatesModal.value = true
-      }
+      // 🚨 修复：无论有多少候选，都必须让用户手动选择确认
+      // 绝不自动取 candidates[0] 入库！
+      showCandidatesModal.value = true
     } else {
       // 没有候选，尝试直接解析
       await directParse()
