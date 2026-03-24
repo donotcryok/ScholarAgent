@@ -441,6 +441,80 @@ async def export_papers_bibtex(
     )
 
 
+@router.get("/paper/{paper_id}/bibtex", response_model=ApiResponse)
+async def get_paper_bibtex(paper_id: int, db: Session = Depends(get_db)):
+    """
+    获取单篇论文的 BibTeX 格式
+    用于前端一键复制功能
+    """
+    paper = db.query(Paper).filter(Paper.id == paper_id).first()
+    if not paper:
+        raise HTTPException(status_code=404, detail="论文不存在")
+    
+    # 生成 citation key
+    first_author = "Unknown"
+    if paper.authors_list:
+        try:
+            authors_data = json.loads(paper.authors_list)
+            if authors_data:
+                first = authors_data[0]
+                first_author = first.get("name", first) if isinstance(first, dict) else first
+                first_author = first_author.split()[-1]  # 取姓氏
+        except:
+            pass
+    
+    year_str = str(paper.year or 'XXXX')
+    citation_key = f"{first_author}{year_str}"
+    
+    # 确定条目类型
+    venue = paper.venue or ""
+    venue_lower = venue.lower()
+    if any(x in venue_lower for x in ['conference', 'proceedings', 'symposium']):
+        entry_type = "inproceedings"
+    elif any(x in venue_lower for x in ['journal', 'transactions', 'letters']):
+        entry_type = "article"
+    else:
+        entry_type = "misc"
+    
+    # 构建 BibTeX 条目
+    lines = [f"@{entry_type}{{{citation_key},"]
+    lines.append(f"  title = {{{paper.title}}},")
+    
+    if paper.authors_list:
+        try:
+            authors_data = json.loads(paper.authors_list)
+            if isinstance(authors_data, list):
+                authors = " and ".join([
+                    a.get("name", a) if isinstance(a, dict) else a
+                    for a in authors_data
+                ])
+                lines.append(f"  author = {{{authors}}},")
+        except:
+            pass
+    
+    if paper.year:
+        lines.append(f"  year = {{{paper.year}}},")
+    
+    if paper.venue:
+        if entry_type == "article":
+            lines.append(f"  journal = {{{paper.venue}}},")
+        else:
+            lines.append(f"  booktitle = {{{paper.venue}}},")
+    
+    if paper.doi:
+        lines.append(f"  doi = {{{paper.doi}}},")
+    
+    lines.append("}")
+    
+    bibtex = '\n'.join(lines)
+    
+    return ApiResponse(
+        code=200,
+        message="success",
+        data={"bibtex": bibtex, "citation_key": citation_key}
+    )
+
+
 # ==================== JSON 导出 ====================
 
 @router.get("/papers/json")

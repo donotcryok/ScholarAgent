@@ -37,6 +37,15 @@ export const getPapers = (params = {}) => {
 }
 
 /**
+ * 搜索论文（用于 Command Palette 快捷搜索）
+ * @param {string} query - 搜索关键词
+ * @param {number} limit - 返回数量限制
+ */
+export const searchPapers = (query, limit = 10) => {
+  return api.get('/papers', { params: { search: query, page_size: limit } })
+}
+
+/**
  * 获取作者统计信息（用于侧边栏导航）
  */
 export const getAuthorStats = () => {
@@ -275,6 +284,14 @@ export const exportPapersPDF = (params = {}) => {
 export const exportPapersBibTeX = (paperIds = null) => {
   const params = paperIds ? `?paper_ids=${paperIds}` : ''
   return `/api/export/papers/bibtex${params}`
+}
+
+/**
+ * 获取单篇论文的 BibTeX 格式（用于一键复制）
+ * @param {number} paperId - 论文ID
+ */
+export const getPaperBibTeX = (paperId) => {
+  return api.get(`/export/paper/${paperId}/bibtex`)
 }
 
 /**

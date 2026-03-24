@@ -55,9 +55,22 @@
             </router-link>
           </nav>
 
-          <!-- 同步按钮 -->
-          <div class="flex items-center space-x-4">
-            <button 
+          <!-- 快捷搜索按钮 + 同步按钮 -->
+          <div class="flex items-center space-x-3">
+            <!-- Command Palette 触发按钮 -->
+            <button
+              @click="showCommandPalette = true"
+              class="hidden md:flex items-center px-3 py-1.5 text-sm text-gray-500 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+              title="快捷搜索 (Ctrl+K)"
+            >
+              <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <span>搜索论文</span>
+              <kbd class="ml-2 px-1.5 py-0.5 text-xs bg-white rounded border">⌘K</kbd>
+            </button>
+            
+            <button
               @click="syncData"
               :disabled="syncing"
               class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -86,12 +99,21 @@
         </p>
       </div>
     </footer>
+
+    <!-- Command Palette 全局快捷搜索 -->
+    <CommandPalette
+      :visible="showCommandPalette"
+      @close="showCommandPalette = false"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
 import { syncFromScholar } from './api'
+import CommandPalette from './components/CommandPalette.vue'
+
+const showCommandPalette = ref(false)
 
 const syncing = ref(false)
 const syncMessage = ref(null)

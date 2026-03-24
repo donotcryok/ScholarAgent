@@ -4,19 +4,22 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+from datetime import datetime, timedelta
+from sqlalchemy import extract, and_
 
 from app.database import get_db
 from app.models.models import Paper, Citation, Author, CitationAuthor
 from app.schemas.schemas import ApiResponse, DashboardStats
+from app.utils.cache import SimpleCache
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
+# Dashboard 统计缓存 (30秒 TTL)
+_dashboard_cache = SimpleCache(default_ttl=30)
 
-@router.get("/stats", response_model=ApiResponse)
-async def get_dashboard_stats(db: Session = Depends(get_db)):
-    """
-    获取仪表盘统计数据
-    """
+
+def _compute_dashboard_stats(db: Session) -> dict:
+    """计算仪表盘统计数据（内部函数）"""
     # 论文总数
     total_papers = db.query(func.count(Paper.id)).scalar() or 0
     
@@ -43,9 +46,6 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
     ).filter(Author.is_big_shot == True).scalar() or 0
     
     # 最近引用趋势 - 从数据库实时计算
-    from datetime import datetime, timedelta
-    from sqlalchemy import extract, and_
-    
     recent_citations = []
     try:
         # 获取最近6个月的引用趋势
@@ -77,22 +77,45 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         # 如果计算失败，返回空数据
         recent_citations = []
     
+    return {
+        "total_papers": total_papers,
+        "total_citations": total_citations,
+        "big_shot_citations": big_shot_citations,
+        "ccf_a_papers": ccf_a_papers,
+        "ccf_b_papers": ccf_b_papers,
+        "ccf_c_papers": ccf_c_papers,
+        "core_a_star_papers": core_a_star_papers,
+        "core_a_papers": core_a_papers,
+        "core_b_papers": core_b_papers,
+        "core_c_papers": core_c_papers,
+        "recent_citations": recent_citations
+    }
+
+
+@router.get("/stats", response_model=ApiResponse)
+async def get_dashboard_stats(db: Session = Depends(get_db)):
+    """
+    获取仪表盘统计数据（带 30 秒缓存）
+    """
+    # 尝试从缓存获取
+    cached_stats = _dashboard_cache.get("dashboard_stats")
+    if cached_stats is not None:
+        return ApiResponse(
+            code=200,
+            message="success (cached)",
+            data=DashboardStats(**cached_stats)
+        )
+    
+    # 缓存未命中，计算统计数据
+    stats = _compute_dashboard_stats(db)
+    
+    # 存入缓存
+    _dashboard_cache.set("dashboard_stats", stats, ttl=30)
+    
     return ApiResponse(
         code=200,
         message="success",
-        data=DashboardStats(
-            total_papers=total_papers,
-            total_citations=total_citations,
-            big_shot_citations=big_shot_citations,
-            ccf_a_papers=ccf_a_papers,
-            ccf_b_papers=ccf_b_papers,
-            ccf_c_papers=ccf_c_papers,
-            core_a_star_papers=core_a_star_papers,
-            core_a_papers=core_a_papers,
-            core_b_papers=core_b_papers,
-            core_c_papers=core_c_papers,
-            recent_citations=recent_citations
-        )
+        data=DashboardStats(**stats)
     )
 
 

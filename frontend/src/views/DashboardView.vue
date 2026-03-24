@@ -69,6 +69,103 @@
       </div>
     </div>
 
+    <!-- CCF/CORE 评级分布 -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- CCF 评级分布 -->
+      <div class="bg-white rounded-lg shadow p-6">
+        <h3 class="text-lg font-medium text-gray-900 mb-4">CCF 评级分布</h3>
+        <div class="space-y-3">
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-red-600">CCF A</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-red-400 to-red-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.ccf_a_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.ccf_a_papers }}</span>
+          </div>
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-blue-600">CCF B</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-blue-400 to-blue-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.ccf_b_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.ccf_b_papers }}</span>
+          </div>
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-green-600">CCF C</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-green-400 to-green-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.ccf_c_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.ccf_c_papers }}</span>
+          </div>
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-gray-500">未定级</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gray-400 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? ((stats.total_papers - stats.ccf_a_papers - stats.ccf_b_papers - stats.ccf_c_papers) / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.total_papers - stats.ccf_a_papers - stats.ccf_b_papers - stats.ccf_c_papers }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CORE 评级分布 -->
+      <div class="bg-white rounded-lg shadow p-6">
+        <h3 class="text-lg font-medium text-gray-900 mb-4">CORE 评级分布</h3>
+        <div class="space-y-3">
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-pink-600">A*</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-pink-400 to-pink-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.core_a_star_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.core_a_star_papers }}</span>
+          </div>
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-purple-600">A</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-purple-400 to-purple-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.core_a_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.core_a_papers }}</span>
+          </div>
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-indigo-600">B</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-indigo-400 to-indigo-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.core_b_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.core_b_papers }}</span>
+          </div>
+          <div class="flex items-center">
+            <span class="w-16 text-sm font-medium text-cyan-600">C</span>
+            <div class="flex-1 mx-3 bg-gray-200 rounded-full h-4 overflow-hidden">
+              <div
+                class="bg-gradient-to-r from-cyan-400 to-cyan-500 h-full rounded-full transition-all duration-500"
+                :style="{ width: `${stats.total_papers ? (stats.core_c_papers / stats.total_papers * 100) : 0}%` }"
+              ></div>
+            </div>
+            <span class="w-12 text-sm text-gray-600 text-right">{{ stats.core_c_papers }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 最近引用 -->
     <div class="bg-white rounded-lg shadow">
       <div class="px-6 py-4 border-b border-gray-200">

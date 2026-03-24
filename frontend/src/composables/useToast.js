@@ -1,6 +1,7 @@
 /**
  * Toast 通知管理器
  * 提供全局 toast 通知功能
+ * 支持消息去重（相同消息在 3 秒内只显示一次）
  */
 import { createApp, h, ref } from 'vue'
 import ToastNotification from '../components/ToastNotification.vue'
@@ -8,6 +9,45 @@ import ToastNotification from '../components/ToastNotification.vue'
 // Toast 容器
 let toastContainer = null
 let toastApp = null
+
+// 去重缓存：记录最近显示的消息及其时间
+const dedupeCache = new Map()
+const DEDUPE_TTL = 3000 // 3 秒内相同消息不重复显示
+
+/**
+ * 检查消息是否应该被去重
+ * @param {string} type - 消息类型
+ * @param {string} message - 消息内容
+ * @returns {boolean} - true 表示应该跳过（已去重）
+ */
+function shouldDedupe(type, message) {
+  // 只对 error 和 warning 类型进行去重
+  if (type !== 'error' && type !== 'warning') {
+    return false
+  }
+  
+  const key = `${type}:${message}`
+  const now = Date.now()
+  
+  if (dedupeCache.has(key)) {
+    const lastShown = dedupeCache.get(key)
+    if (now - lastShown < DEDUPE_TTL) {
+      return true // 应该去重
+    }
+  }
+  
+  // 更新缓存
+  dedupeCache.set(key, now)
+  
+  // 清理过期的缓存条目
+  for (const [k, v] of dedupeCache.entries()) {
+    if (now - v > DEDUPE_TTL) {
+      dedupeCache.delete(k)
+    }
+  }
+  
+  return false
+}
 
 // 初始化 Toast 容器
 function initToastContainer() {
@@ -25,6 +65,12 @@ function initToastContainer() {
       let toastId = 0
 
       const add = (options) => {
+        // 去重检查
+        if (shouldDedupe(options.type, options.message)) {
+          console.log('[Toast] 消息已去重:', options.message)
+          return null
+        }
+        
         const id = ++toastId
         toasts.value.push({
           id,
@@ -52,8 +98,8 @@ function initToastContainer() {
       }
     },
     render() {
-      return h('div', { class: 'toast-container' }, 
-        this.toasts.map(toast => 
+      return h('div', { class: 'toast-container' },
+        this.toasts.map(toast =>
           h(ToastNotification, {
             key: toast.id,
             type: toast.type,

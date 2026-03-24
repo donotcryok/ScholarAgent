@@ -83,6 +83,44 @@
       <div v-for="i in rows" :key="i" class="skeleton-line h-4" :style="{ width: `${100 - (i - 1) * 15}%` }"></div>
     </div>
 
+    <!-- 论文卡片骨架 -->
+    <div v-else-if="type === 'paper-card'" class="space-y-4">
+      <div v-for="i in rows" :key="i" class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+        <!-- 标题区 -->
+        <div class="flex justify-between items-start gap-4 mb-3">
+          <div class="flex-1 space-y-2">
+            <div class="skeleton-line h-6 w-4/5"></div>
+            <div class="skeleton-line h-4 w-1/3"></div>
+          </div>
+          <div class="flex gap-2">
+            <div class="skeleton-line h-8 w-20 rounded-lg"></div>
+            <div class="skeleton-line h-8 w-20 rounded-lg"></div>
+          </div>
+        </div>
+        <!-- 作者行 -->
+        <div class="flex gap-2 mb-3">
+          <div class="skeleton-line h-4 w-16"></div>
+          <div class="skeleton-line h-4 w-20"></div>
+          <div class="skeleton-line h-4 w-14"></div>
+          <div class="skeleton-line h-4 w-18"></div>
+        </div>
+        <!-- 摘要 -->
+        <div class="space-y-2 mb-4">
+          <div class="skeleton-line h-3 w-full"></div>
+          <div class="skeleton-line h-3 w-5/6"></div>
+        </div>
+        <!-- 底部标签 -->
+        <div class="flex justify-between items-center pt-3 border-t border-gray-100">
+          <div class="flex gap-2">
+            <div class="skeleton-line h-6 w-16 rounded-full"></div>
+            <div class="skeleton-line h-6 w-20 rounded-full"></div>
+            <div class="skeleton-line h-6 w-14 rounded-full"></div>
+          </div>
+          <div class="skeleton-line h-6 w-24 rounded-full"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- 默认骨架 -->
     <div v-else class="space-y-3">
       <div class="skeleton-line h-4 w-3/4"></div>
@@ -97,7 +135,7 @@ const props = defineProps({
   type: {
     type: String,
     default: 'default',
-    validator: (value) => ['default', 'table', 'card', 'list', 'stats', 'detail', 'text'].includes(value)
+    validator: (value) => ['default', 'table', 'card', 'list', 'stats', 'detail', 'text', 'paper-card'].includes(value)
   },
   rows: {
     type: Number,

@@ -57,6 +57,8 @@ class Paper(Base):
     publisher = Column(String(200), nullable=True, comment="出版商")
     keywords = Column(Text, nullable=True, comment="关键词列表，JSON格式")
     data_source = Column(String(50), nullable=True, comment="数据来源: semantic_scholar/doi_scraper/llm")
+    # v6.0.0 新增字段
+    is_read = Column(Boolean, default=False, index=True, comment="是否已读")  # 添加索引，支持阅读状态筛选
     created_at = Column(DateTime, default=datetime.utcnow, index=True, comment="创建时间")  # 添加索引
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment="更新时间")
     

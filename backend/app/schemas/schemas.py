@@ -90,6 +90,7 @@ class PaperBase(BaseModel):
     core_rank: Optional[str] = Field(None, description="CORE评级: A*/A/B/C")
     abstract: Optional[str] = Field(None, description="摘要")
     doi: Optional[str] = Field(None, description="DOI")
+    is_read: bool = Field(default=False, description="是否已读")
     
     @field_validator('ccf_rank', 'core_rank', mode='before')
     @classmethod
@@ -119,6 +120,7 @@ class PaperUpdate(BaseModel):
     citation_count: Optional[int] = Field(None, description="引用次数")
     abstract: Optional[str] = Field(None, description="摘要")
     doi: Optional[str] = Field(None, description="DOI")
+    is_read: Optional[bool] = Field(None, description="是否已读")
     
     @field_validator('ccf_rank', 'core_rank', mode='before')
     @classmethod

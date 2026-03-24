@@ -243,20 +243,60 @@
 
     <!-- 论文卡片列表 -->
     <div class="space-y-4">
-      <!-- 加载状态 -->
-      <div v-if="loading" class="bg-white rounded-lg shadow p-12 text-center">
-        <svg class="animate-spin h-8 w-8 mx-auto text-indigo-600" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        <p class="mt-3 text-gray-500">加载中...</p>
-      </div>
+      <!-- 加载状态 - 骨架屏 -->
+      <SkeletonLoader v-if="loading" type="paper-card" :rows="5" />
 
       <!-- 空状态 -->
-      <div v-else-if="papers.length === 0" class="bg-white rounded-lg shadow p-12 text-center">
-        <div class="text-gray-400 text-6xl mb-4">📚</div>
-        <p class="text-gray-500">暂无论文数据</p>
-        <p class="text-sm text-gray-400 mt-2">点击上方"添加论文"或拖拽 PDF 文件开始导入</p>
+      <!-- 空状态 -->
+      <div v-else-if="papers.length === 0" class="bg-white rounded-xl shadow-sm border border-gray-100 p-12">
+        <EmptyState
+          :type="searchQuery ? 'search' : 'papers'"
+          :title="searchQuery ? '未找到匹配的论文' : '暂无论文数据'"
+          :description="searchQuery ? `没有找到与「${searchQuery}」相关的论文，尝试其他关键词` : '您的论文库是空的，开始添加第一篇论文吧'"
+          :show-action="!searchQuery"
+          action-text="添加论文"
+          @action="showAddModal = true"
+        >
+          <template #icon>
+            <div class="w-24 h-24 mx-auto mb-6 flex items-center justify-center rounded-full" :class="searchQuery ? 'bg-gray-100' : 'bg-indigo-50'">
+              <svg v-if="searchQuery" class="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+              </svg>
+              <svg v-else class="w-12 h-12 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
+              </svg>
+            </div>
+          </template>
+          <template v-if="!searchQuery" #action>
+            <div class="flex flex-col sm:flex-row gap-3 justify-center mt-6">
+              <button
+                @click="showAddModal = true"
+                class="inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium rounded-lg text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-sm"
+              >
+                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                </svg>
+                添加论文
+              </button>
+              <label
+                class="inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium rounded-lg text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+              >
+                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                </svg>
+                上传 PDF
+                <input
+                  type="file"
+                  accept=".pdf"
+                  multiple
+                  class="hidden"
+                  @change="handleFileSelect"
+                />
+              </label>
+            </div>
+            <p class="text-xs text-gray-400 mt-4">💡 提示：也可以直接拖拽 PDF 文件到页面中</p>
+          </template>
+        </EmptyState>
       </div>
 
       <!-- 论文卡片 -->
@@ -317,8 +357,15 @@
                 <!-- 下拉菜单 -->
                 <div
                   v-if="activeDropdown === paper.id"
-                  class="absolute right-0 mt-1 w-32 bg-white rounded-lg shadow-lg border border-gray-100 py-1 z-10"
+                  class="absolute right-0 mt-1 w-36 bg-white rounded-lg shadow-lg border border-gray-100 py-1 z-10"
                 >
+                  <button
+                    @click="copyBibTeX(paper); activeDropdown = null"
+                    :disabled="bibtexLoadingId === paper.id"
+                    class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 transition-colors disabled:opacity-50"
+                  >
+                    {{ bibtexLoadingId === paper.id ? '复制中...' : '📋 复制 BibTeX' }}
+                  </button>
                   <button
                     @click="viewCitations(paper.id); activeDropdown = null"
                     class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
@@ -433,8 +480,24 @@
               </span>
             </div>
 
-            <!-- 右侧：引用数 -->
+            <!-- 右侧：引用数 + DOI 链接 -->
             <div class="flex items-center gap-3">
+              <!-- DOI 快捷链接 -->
+              <a
+                v-if="paper.doi"
+                :href="`https://doi.org/${paper.doi}`"
+                target="_blank"
+                rel="noopener noreferrer"
+                @click.stop
+                class="inline-flex items-center text-sm text-gray-500 hover:text-indigo-600 transition-colors"
+                title="点击访问 DOI 链接"
+              >
+                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                </svg>
+                DOI
+              </a>
+              <!-- 引用数 -->
               <span class="inline-flex items-center text-sm font-medium text-gray-600 bg-gray-50 px-3 py-1 rounded-full">
                 <svg class="w-4 h-4 mr-1.5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
@@ -492,6 +555,28 @@
             </nav>
           </div>
         </div>
+      </div>
+
+      <!-- 快捷键提示 -->
+      <div class="mt-4 flex items-center justify-center gap-4 text-xs text-gray-400 flex-wrap">
+        <span class="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-50 rounded-md">
+          <kbd class="px-1.5 py-0.5 bg-white rounded border border-gray-200 shadow-sm font-mono text-gray-600">←</kbd>
+          <kbd class="px-1.5 py-0.5 bg-white rounded border border-gray-200 shadow-sm font-mono text-gray-600">→</kbd>
+          <span class="text-gray-500">翻页</span>
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-50 rounded-md">
+          <kbd class="px-1.5 py-0.5 bg-white rounded border border-gray-200 shadow-sm font-mono text-gray-600">/</kbd>
+          <span class="text-gray-500">搜索</span>
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-2 py-1 bg-indigo-50 rounded-md">
+          <kbd class="px-1.5 py-0.5 bg-white rounded border border-indigo-200 shadow-sm font-mono text-indigo-600">Ctrl</kbd>
+          <kbd class="px-1.5 py-0.5 bg-white rounded border border-indigo-200 shadow-sm font-mono text-indigo-600">K</kbd>
+          <span class="text-indigo-500">快捷搜索</span>
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-50 rounded-md">
+          <kbd class="px-1.5 py-0.5 bg-white rounded border border-gray-200 shadow-sm font-mono text-gray-600">Esc</kbd>
+          <span class="text-gray-500">关闭</span>
+        </span>
       </div>
     </div>
 
@@ -1051,9 +1136,12 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getPapers, createPaper, createPaperAuto, createPaperFromPreview, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar, getScholarInsights } from '../api'
+import { getPapers, createPaper, createPaperAuto, createPaperFromPreview, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar, getScholarInsights, getPaperBibTeX } from '../api'
+import { toast } from '../composables/useToast'
+import SkeletonLoader from '../components/SkeletonLoader.vue'
+import EmptyState from '../components/EmptyState.vue'
 
 const router = useRouter()
 
@@ -1073,6 +1161,9 @@ const selectedAuthorId = ref(null)
 
 // PDF 上传相关状态
 const isDragging = ref(false)
+
+// BibTeX 复制状态
+const bibtexLoadingId = ref(null)
 const uploading = ref(false)
 const uploadProgress = ref(0)
 const uploadResults = ref([])
@@ -1661,6 +1752,28 @@ const getCoreOutlinedStyle = (rank) => {
   return styles[rank] || 'border-gray-400 text-gray-600 bg-gray-50'
 }
 
+// 复制 BibTeX 到剪贴板
+const copyBibTeX = async (paper) => {
+  bibtexLoadingId.value = paper.id
+  
+  try {
+    const response = await getPaperBibTeX(paper.id)
+    
+    if (response.code === 200 && response.data?.bibtex) {
+      // 复制到剪贴板
+      await navigator.clipboard.writeText(response.data.bibtex)
+      toast.success('BibTeX 已复制到剪贴板')
+    } else {
+      toast.error('获取 BibTeX 失败')
+    }
+  } catch (error) {
+    console.error('[BibTeX] 复制失败:', error)
+    toast.error('复制失败，请稍后重试')
+  } finally {
+    bibtexLoadingId.value = null
+  }
+}
+
 // AI 智能总结论文
 const handleAISummarize = async (paper) => {
   aiLoadingId.value = paper.id
@@ -1819,6 +1932,44 @@ const uploadFiles = async (files) => {
   }
 }
 
+// 键盘导航处理
+const handleKeyboardNavigation = (e) => {
+  // 如果正在输入框中，不处理快捷键
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+    return
+  }
+  
+  switch (e.key) {
+    case 'ArrowLeft':
+      // 上一页
+      if (page.value > 1) {
+        e.preventDefault()
+        prevPage()
+      }
+      break
+    case 'ArrowRight':
+      // 下一页
+      if (papers.value.length === pageSize.value) {
+        e.preventDefault()
+        nextPage()
+      }
+      break
+    case '/':
+      // 聚焦搜索框
+      e.preventDefault()
+      document.querySelector('input[type="text"]')?.focus()
+      break
+    case 'Escape':
+      // 关闭所有弹窗
+      showContextMenu.value = false
+      showScholarPapersModal.value = false
+      showAddModal.value = false
+      showAIModal.value = false
+      activeDropdown.value = null
+      break
+  }
+}
+
 onMounted(() => {
   loadPapers()
   loadAuthorStats()
@@ -1834,12 +1985,11 @@ onMounted(() => {
     }
   })
   
-  // 按 Escape 键关闭菜单
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      showContextMenu.value = false
-      showScholarPapersModal.value = false
-    }
-  })
+  // 键盘导航
+  document.addEventListener('keydown', handleKeyboardNavigation)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeyboardNavigation)
 })
 </script>
