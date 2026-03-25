@@ -709,7 +709,309 @@ const handleKeyboardNavigation = (e) => {
 
 ---
 
-## 10. 📎 Quick Reference (快速参考)
+## 10. 🔬 DBLP 交叉验证数据融合策略 (v2.1 新增)
+
+### 10.1 核心策略
+
+DBLP 从「备用数据源」升级为「真理级验证引擎」，专门用于 CS 论文的 Venue/Year/Authors 校准。
+
+**数据融合优先级**：
+| 字段 | 优先级顺序 | 说明 |
+|------|-----------|------|
+| Venue | DBLP > S2 > GS | DBLP 提供最权威的会议/期刊名称 |
+| Year | DBLP > S2 > GS | DBLP 出版年份最准确 |
+| Authors | DBLP > S2 > GS | DBLP 作者名拼写最标准 |
+| Abstract | S2 > GS | DBLP 无摘要，保留 S2/GS |
+| Citations | S2 only | DBLP 无引用数据 |
+
+### 10.2 作者合并算法
+
+```python
+# backend/app/services/paper_parser_service.py
+
+def _merge_authors_with_dblp(self, existing_authors, dblp_authors) -> List[Dict]:
+    """
+    合并策略：
+    1. 使用 DBLP 标准拼写作为权威名称
+    2. 保留现有数据中的角色信息（first_author, corresponding等）
+    3. 新增 DBLP 独有作者
+    """
+    
+def _names_match(self, name1: str, name2: str) -> bool:
+    """
+    模糊匹配支持：
+    - "J. Smith" 匹配 "John Smith"
+    - "J Smith" 匹配 "John Smith"
+    - 大小写不敏感
+    """
+```
+
+### 10.3 API 调用示例
+
+```python
+# DBLP 搜索 API
+# https://dblp.org/search/publ/api?q={title}&format=json
+
+# 返回结构
+{
+    "result": {
+        "hits": {
+            "hit": [
+                {
+                    "info": {
+                        "title": "...",
+                        "authors": {"author": [...]},
+                        "venue": "...",
+                        "year": "..."
+                    }
+                }
+            ]
+        }
+    }
+}
+```
+
+### 10.4 红线约束
+
+```python
+# ✅ 正确做法 - DBLP 作为真理验证
+if dblp_data:
+    venue = dblp_data.get('venue') or s2_venue
+    year = dblp_data.get('year') or s2_year
+
+# ❌ 错误做法 - 完全覆盖可能丢失角色信息
+authors = dblp_authors  # 丢失了 corresponding_author 等信息
+```
+
+---
+
+## 11. 🎨 UI 组件规范 (v2.1 更新)
+
+### 11.1 删除按钮位置
+
+删除按钮必须位于下拉菜单中，避免误操作：
+
+```vue
+<!-- frontend/src/views/PapersView.vue -->
+<!-- 下拉菜单中的删除按钮 -->
+<template #dropdown>
+  <button @click="showDeleteConfirm = true" class="text-red-600">
+    <TrashIcon class="w-4 h-4 mr-2" />
+    删除
+  </button>
+</template>
+```
+
+### 11.2 空状态文案规范
+
+各视图的空状态应使用 EmptyState 组件，并提供友好的提示文案：
+
+| 视图 | 标题 | 描述 |
+|------|------|------|
+| PapersView | 您的学术宇宙还是一片荒芜 🌌 | 快去添加第一篇论文吧！ |
+| ScholarsView | 您的学术星图还是一片虚空 ✨ | 学者库空空如也，快去添加您关注的大佬吧！ |
+| Dashboard (Citations) | 引用网络还是一片宁静 🌙 | 暂无引用数据，添加论文后点击「同步数据」获取引用信息 |
+| Dashboard (BigShots) | 尚未发现学术大佬 🔭 | 大佬学者会在这里展示，您可以在学者库中标记重要学者 |
+
+### 11.3 解析进度提示
+
+```vue
+<!-- 论文解析时显示进度 -->
+<div v-if="parsing" class="mt-3 p-3 bg-indigo-50 rounded-lg">
+  <p class="text-sm font-medium text-indigo-900">正在解析论文元数据...</p>
+  <p class="text-xs text-indigo-600 mt-0.5">
+    🔍 查询 Semantic Scholar → 📚 DBLP 交叉验证 → 🎯 CCF 定级
+  </p>
+</div>
+```
+
+---
+
+## 12. 👤 作者识别三层漏斗策略 (V7.2 新增)
+
+### 12.1 第一作者识别规则
+
+> **绝对物理锁定**：数组第一位 (index == 0) 就是一作
+
+```python
+# ✅ 正确做法 - 硬编码规则
+for idx, author in enumerate(authors):
+    author["is_first_author"] = (idx == 0)
+
+# ❌ 错误做法 - 让 LLM 猜测
+# LLM 会凭空猜测，导致严重幻觉
+```
+
+### 12.2 通讯作者识别规则 - 三层漏斗
+
+```
+┌─────────────────────────────────────────┐
+│  第一层：PDF 首页物理提取                │
+│  - 提取 PDF 第一页文本                   │
+│  - LLM 分析星号(*)、Corresponding 字样   │
+│  - 返回通讯作者名字                      │
+└─────────────────┬───────────────────────┘
+                  ↓ 未找到
+┌─────────────────────────────────────────┐
+│  第二层：单作者特例                      │
+│  - 如果只有一个作者                      │
+│  - 他既是第一作者也是通讯作者            │
+└─────────────────┬───────────────────────┘
+                  ↓ 多作者
+┌─────────────────────────────────────────┐
+│  第三层：CS 领域降级潜规则               │
+│  - 最后一位作者 (index == len - 1)       │
+│  - CS 领域最后一位通常是 PI              │
+└─────────────────────────────────────────┘
+```
+
+### 12.3 相关代码
+
+```python
+# backend/app/services/paper_parser_service.py
+def _normalize_authors(self, authors_raw, corresponding_author_name=None):
+    # 第一作者：绝对物理锁定
+    # 通讯作者：三层漏斗逻辑
+    
+# backend/app/services/pdf_parser_service.py
+async def extract_corresponding_author(self, first_page_text, authors_list):
+    # 从 PDF 首页提取通讯作者
+```
+
+### 12.4 红线约束
+
+> ⚠️ **红线**：禁止让 LLM 只看标题和摘要去猜通讯作者
+
+```python
+# ❌ 错误做法 - LLM 凭空猜测
+prompt = "根据标题猜测谁是通讯作者"  # 严重幻觉！
+
+# ✅ 正确做法 - PDF 首页物理证据
+prompt = "以下是论文第一页文本，找出带星号或Corresponding字样的作者"
+```
+
+---
+
+## 13. 🔗 学者-论文实体关联 (V7.3 新增)
+
+### 13.1 核心策略
+
+打通「学者追踪」与「本地论文库」的数据孤岛，实现动态实体关联：
+
+```
+Scholars 表 (追踪学者)
+    ↓ func.lower() 忽略大小写匹配
+Authors 表 (论文作者)
+    ↓ PaperAuthorLink 关联
+Papers 表 (本地论文库)
+```
+
+### 13.2 后端实现
+
+```python
+# backend/app/routers/scholars.py - get_scholars()
+from sqlalchemy import func
+
+# 动态计算 paper_count
+for s in scholars:
+    author = db.query(Author).filter(
+        func.lower(Author.name) == func.lower(s.name)
+    ).first()
+    
+    paper_count = 0
+    if author:
+        paper_count = db.query(PaperAuthorLink).filter(
+            PaperAuthorLink.author_id == author.id
+        ).count()
+```
+
+### 13.3 前端路由联动
+
+```javascript
+// ScholarsView.vue - 查看论文按钮
+const viewScholarPapers = (scholar) => {
+  router.push({ path: '/papers', query: { search: scholar.name } })
+}
+
+// PapersView.vue - onMounted 读取 query 参数
+const searchParam = route.query.search
+if (searchParam) {
+  searchQuery.value = searchParam.trim()
+}
+loadPapers()  // 自动触发搜索
+```
+
+### 13.4 相关文件
+
+| 文件 | 用途 |
+|------|------|
+| [`backend/app/routers/scholars.py`](backend/app/routers/scholars.py:57) | 学者 API - 动态 paper_count |
+| [`frontend/src/views/ScholarsView.vue`](frontend/src/views/ScholarsView.vue:627) | 学者卡片 - 路由跳转 |
+| [`frontend/src/views/PapersView.vue`](frontend/src/views/PapersView.vue:2579) | 论文列表 - query 参数处理 |
+
+
+## 13. � PDF 智能解析提取管线 (V7.1 新增)
+
+### 12.1 核心流程
+
+PDF 上传后不再直接入库，而是走以下流程：
+
+```
+用户上传 PDF
+    ↓
+POST /api/papers/upload-preview
+    ↓
+PDFParserService 提取标题/DOI
+    ↓
+PaperParserService.search_with_candidates() 搜索候选
+    ↓
+返回候选列表给前端
+    ↓
+用户手动选择确认
+    ↓
+复用 DBLP + S2 + LLM 深度解析管线
+    ↓
+入库
+```
+
+### 12.2 红线约束
+
+> ⚠️ **红线**：PDF 上传必须遵守"手动确认"流程
+
+```python
+# ✅ 正确做法 - 返回候选列表供用户选择
+results.append({
+    "filename": file.filename,
+    "extracted_title": extracted_title,
+    "candidates": candidates,  # 用户必须手动选择
+})
+
+# ❌ 错误做法 - 直接入库
+paper = Paper(title=extracted_title)
+db.add(paper)  # 违反手动确认红线！
+```
+
+### 12.3 前端处理逻辑
+
+```javascript
+// PDF 上传后展示候选列表
+if (result.candidates && result.candidates.length > 0) {
+  candidates.value = result.candidates
+  showCandidatesModal.value = true  // 用户必须手动选择
+}
+```
+
+### 12.4 相关文件
+
+| 文件 | 用途 |
+|------|------|
+| [`backend/app/routers/papers.py`](backend/app/routers/papers.py:1174) | `/upload-preview` 端点 |
+| [`backend/app/services/pdf_parser_service.py`](backend/app/services/pdf_parser_service.py) | PDF 文本提取 |
+| [`frontend/src/views/PapersView.vue`](frontend/src/views/PapersView.vue:2436) | PDF 上传处理 |
+
+---
+
+## 13. � Quick Reference (快速参考)
 
 ### 关键文件索引
 
@@ -718,10 +1020,14 @@ const handleKeyboardNavigation = (e) => {
 | [`backend/app/main.py`](backend/app/main.py) | FastAPI 应用入口 |
 | [`backend/app/models/models.py`](backend/app/models/models.py) | 数据模型定义 |
 | [`backend/app/routers/papers.py`](backend/app/routers/papers.py) | 论文 API 路由 |
-| [`backend/app/services/paper_parser_service.py`](backend/app/services/paper_parser_service.py) | 论文解析服务 |
+| [`backend/app/services/paper_parser_service.py`](backend/app/services/paper_parser_service.py) | 论文解析服务（含 DBLP 交叉验证） |
 | [`backend/app/services/llm_service.py`](backend/app/services/llm_service.py) | LLM 服务封装 |
+| [`backend/app/services/citation_sync_service.py`](backend/app/services/citation_sync_service.py) | 引用同步服务 |
+| [`backend/app/scraper/dblp_scraper.py`](backend/app/scraper/dblp_scraper.py) | DBLP API 爬虫 |
 | [`backend/app/utils/ranking_dict.py`](backend/app/utils/ranking_dict.py) | CCF/CORE 评级字典 |
 | [`frontend/src/views/PapersView.vue`](frontend/src/views/PapersView.vue) | 论文管理主界面 |
+| [`frontend/src/views/ScholarsView.vue`](frontend/src/views/ScholarsView.vue) | 学者管理界面 |
+| [`frontend/src/views/DashboardView.vue`](frontend/src/views/DashboardView.vue) | 仪表盘界面 |
 | [`frontend/src/api/index.js`](frontend/src/api/index.js) | API 调用封装 |
 
 ### 新增文件清单

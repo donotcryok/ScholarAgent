@@ -10,7 +10,7 @@ import tempfile
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, File, UploadFile, Form
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, distinct
 from pydantic import BaseModel
 from loguru import logger
 
@@ -18,7 +18,8 @@ from app.database import get_db
 from app.models.models import Paper, Author, PaperAuthorLink, Tag
 from app.schemas.schemas import (
     PaperCreate, PaperUpdate, PaperResponse,
-    PaperListResponse, ApiResponse, AuthorResponse
+    PaperListResponse, ApiResponse, AuthorResponse,
+    PaperManualOverride, AuthorRoleUpdate
 )
 from app.services.paper_parser_service import parse_paper_from_title
 
@@ -85,14 +86,21 @@ async def get_papers(
     v4.3 新增：
     - author_name 参数：支持按作者姓名筛选论文
     """
-    query = db.query(Paper)
+    # V7.4: 基础查询 - 使用 outerjoin 支持跨表作者名搜索
+    query = db.query(Paper).outerjoin(
+        PaperAuthorLink, Paper.id == PaperAuthorLink.paper_id
+    ).outerjoin(
+        Author, PaperAuthorLink.author_id == Author.id
+    )
     
-    # 搜索条件
+    # 搜索条件 - V7.4: 扩展支持作者名模糊匹配
     if search:
+        search_pattern = f"%{search}%"
         query = query.filter(
             or_(
-                Paper.title.contains(search),
-                Paper.venue.contains(search)
+                Paper.title.ilike(search_pattern),
+                Paper.venue.ilike(search_pattern),
+                Author.name.ilike(search_pattern)  # 关键修复：支持作者名搜索
             )
         )
     
@@ -106,32 +114,15 @@ async def get_papers(
     
     # 按作者ID筛选
     if author_id:
-        # 通过 PaperAuthorLink 关联表筛选
-        query = query.join(
-            PaperAuthorLink, Paper.id == PaperAuthorLink.paper_id
-        ).filter(PaperAuthorLink.author_id == author_id)
+        query = query.filter(PaperAuthorLink.author_id == author_id)
     
-    # 按作者姓名筛选（新增）
+    # 按作者姓名筛选（模糊匹配）
     if author_name:
-        # 先查找作者
-        author = db.query(Author).filter(Author.name == author_name).first()
-        if author:
-            query = query.join(
-                PaperAuthorLink, Paper.id == PaperAuthorLink.paper_id
-            ).filter(PaperAuthorLink.author_id == author.id)
-        else:
-            # 作者不存在，返回空结果
-            logger.info(f"[Papers] 作者 '{author_name}' 不存在，返回空结果")
-            return ApiResponse(
-                code=200,
-                message="成功",
-                data={
-                    "items": [],
-                    "total": 0,
-                    "page": page,
-                    "page_size": page_size
-                }
-            )
+        author_pattern = f"%{author_name}%"
+        query = query.filter(Author.name.ilike(author_pattern))
+    
+    # V7.4: 去重 - 由于 JOIN Author 可能产生重复记录
+    query = query.distinct()
     
     # 排序（按年份降序，引用数降序）
     query = query.order_by(Paper.year.desc(), Paper.citation_count.desc())
@@ -667,6 +658,122 @@ async def update_paper(
     )
 
 
+@router.put("/{paper_id}/manual-override", response_model=ApiResponse)
+async def manual_override_paper(
+    paper_id: int,
+    override_data: PaperManualOverride,
+    db: Session = Depends(get_db)
+):
+    """
+    论文人工覆写接口 - 支持完整元数据编辑和作者角色调整
+    
+    功能：
+    1. 论文元数据覆写（标题、年份、venue、评级等）
+    2. 作者角色调整（第一作者、通讯作者）
+    3. 评级手动覆写（跳过自动匹配）
+    
+    使用场景：
+    - 自动解析的 venue 不准确时手动修正
+    - CCF/CORE 评级需要人工干预时
+    - 作者角色需要调整时
+    """
+    paper = db.query(Paper).filter(Paper.id == paper_id).first()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    
+    logger.info(f"[Papers] 📝 人工覆写论文 ID={paper_id}: {override_data}")
+    
+    # ========== 1. 论文元数据更新 ==========
+    update_fields = []
+    
+    if override_data.title is not None:
+        paper.title = override_data.title
+        update_fields.append("title")
+    
+    if override_data.year is not None:
+        paper.year = override_data.year
+        update_fields.append("year")
+    
+    if override_data.venue is not None:
+        paper.venue = override_data.venue
+        update_fields.append("venue")
+        
+        # 如果 venue 更新了，且未设置 override_venue_rank，则自动重新匹配评级
+        if not override_data.override_venue_rank:
+            from app.services.ranking_service import verify_ranks
+            new_ccf, new_core = verify_ranks(override_data.venue, None, None)
+            if new_ccf:
+                paper.ccf_rank = new_ccf
+                update_fields.append(f"ccf_rank(auto:{new_ccf})")
+            if new_core:
+                paper.core_rank = new_core
+                update_fields.append(f"core_rank(auto:{new_core})")
+    
+    if override_data.abstract is not None:
+        paper.abstract = override_data.abstract
+        update_fields.append("abstract")
+    
+    if override_data.doi is not None:
+        paper.doi = override_data.doi
+        update_fields.append("doi")
+    
+    # ========== 2. 评级手动覆写 ==========
+    # 只有明确设置了 override_venue_rank=True 时才允许手动覆写评级
+    if override_data.override_venue_rank:
+        if override_data.ccf_rank is not None:
+            paper.ccf_rank = override_data.ccf_rank
+            update_fields.append(f"ccf_rank(manual:{override_data.ccf_rank})")
+        
+        if override_data.core_rank is not None:
+            paper.core_rank = override_data.core_rank
+            update_fields.append(f"core_rank(manual:{override_data.core_rank})")
+    
+    # ========== 3. 作者角色调整 ==========
+    updated_authors = []
+    if override_data.authors_roles:
+        for role_update in override_data.authors_roles:
+            # 查找论文-作者关联
+            link = db.query(PaperAuthorLink).filter(
+                PaperAuthorLink.paper_id == paper_id,
+                PaperAuthorLink.author_id == role_update.author_id
+            ).first()
+            
+            if link:
+                if role_update.is_first_author is not None:
+                    # 如果设置为第一作者，需要取消其他作者的第一作者标记
+                    if role_update.is_first_author:
+                        db.query(PaperAuthorLink).filter(
+                            PaperAuthorLink.paper_id == paper_id,
+                            PaperAuthorLink.is_first_author == True
+                        ).update({"is_first_author": False})
+                    
+                    link.is_first_author = role_update.is_first_author
+                
+                if role_update.is_corresponding_author is not None:
+                    link.is_corresponding_author = role_update.is_corresponding_author
+                
+                updated_authors.append(role_update.author_id)
+                logger.info(f"[Papers] 更新作者角色: author_id={role_update.author_id}, first={role_update.is_first_author}, corr={role_update.is_corresponding_author}")
+            else:
+                logger.warning(f"[Papers] ⚠️ 未找到论文-作者关联: paper_id={paper_id}, author_id={role_update.author_id}")
+    
+    # 提交更改
+    db.commit()
+    db.refresh(paper)
+    
+    logger.info(f"[Papers] ✅ 人工覆写完成: 更新字段={update_fields}, 作者角色={updated_authors}")
+    
+    return ApiResponse(
+        code=200,
+        message="Paper manually overridden successfully",
+        data={
+            "id": paper.id,
+            "updated_fields": update_fields,
+            "updated_authors": updated_authors
+        }
+    )
+
+
 @router.delete("/{paper_id}", response_model=ApiResponse)
 async def delete_paper(paper_id: int, db: Session = Depends(get_db)):
     """
@@ -1061,8 +1168,16 @@ async def preview_pdf_upload(
 ):
     """
     预览 PDF 解析结果（不保存到数据库）
+    
+    【V7.1 升级】PDF 智能解析提取管线
+    1. 提取 PDF 标题/DOI
+    2. 自动搜索候选论文（复用 DBLP + S2 + LLM 管线）
+    3. 返回候选列表供用户手动确认
+    
+    遵守系统红线：不自动入库，必须用户手动确认
     """
     from app.services.pdf_parser_service import parse_pdf_upload
+    from app.services.paper_parser_service import PaperParserService
     from app.routers.settings import get_setting_value
     
     # 获取 GLM API 配置
@@ -1071,6 +1186,9 @@ async def preview_pdf_upload(
     
     if not glm_api_key:
         raise HTTPException(status_code=400, detail="GLM API Key 未配置")
+    
+    # 初始化论文解析服务（用于搜索候选）
+    parser_service = PaperParserService(db)
     
     results = []
     
@@ -1087,21 +1205,48 @@ async def preview_pdf_upload(
                 glm_base_url=glm_base_url
             )
             
+            metadata = parse_result.get("metadata", {})
+            extracted_title = metadata.get("title", "")
+            extracted_doi = metadata.get("doi", "")
+            
+            # 使用提取的标题或 DOI 搜索候选论文
+            candidates = []
+            search_query = extracted_doi or extracted_title
+            
+            if search_query:
+                try:
+                    logger.info(f"[PDF预览] 使用 '{search_query[:50]}...' 搜索候选论文")
+                    candidate_result = await parser_service.search_with_candidates(
+                        search_query,
+                        max_results=5
+                    )
+                    candidates = candidate_result.get("candidates", [])
+                    logger.info(f"[PDF预览] 找到 {len(candidates)} 个候选")
+                except Exception as e:
+                    logger.warning(f"[PDF预览] 候选搜索失败: {e}")
+            
             results.append({
                 "filename": file.filename,
                 "success": parse_result.get("success", False),
-                "metadata": parse_result.get("metadata", {}),
-                "text_preview": parse_result.get("text_preview", "")[:200]
+                "metadata": metadata,
+                "text_preview": parse_result.get("text_preview", "")[:200],
+                # V7.1 新增：候选论文列表
+                "extracted_title": extracted_title,
+                "extracted_doi": extracted_doi,
+                "candidates": candidates,
+                "search_query": search_query
             })
         except Exception as e:
+            logger.error(f"[PDF预览] 处理失败: {e}")
             results.append({
                 "filename": file.filename,
                 "success": False,
-                "error": str(e)
+                "error": str(e),
+                "candidates": []
             })
     
     return ApiResponse(
         code=200,
-        message="预览完成",
+        message="预览完成，请确认选择候选论文",
         data={"results": results}
     )

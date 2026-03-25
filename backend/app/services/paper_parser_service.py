@@ -3,10 +3,11 @@
 结合 SerpApi/Semantic Scholar + GLM-5 实现论文信息自动提取
 支持多种输入格式：标题、DOI、arXiv ID、URL
 
-v4.2 更新：
+v4.3 更新：
 - 集成 DOI 直连 HTML 元数据提取引擎
 - 集成 CCF/CORE 本地评级字典双重校验
 - 数据融合策略：DOI 元数据 > LLM > 普通爬虫
+- DBLP 静默纠错：当 venue 无效或 CCF 匹配失败时自动查询 DBLP
 """
 import json
 import re
@@ -19,6 +20,7 @@ from app.models.models import SystemSettings
 from app.scraper.google_scholar import GoogleScholarScraper
 from app.scraper.semantic_scholar import SemanticScholarScraper, SemanticScholarRateLimitError
 from app.scraper.doi_scraper import DOIScraper, fetch_metadata_by_doi
+from app.scraper.dblp_scraper import DBLPScraper, get_venue_from_dblp
 from app.services.llm_service import LLMAgentService
 from app.services.ranking_service import verify_ranks, get_ranking_service
 
@@ -514,9 +516,32 @@ CCF 评级参考（计算机领域常见会议）：
             "citation_count": paper_info.get("citation_count", 0),
         }
     
-    def _normalize_authors(self, authors_raw: Any) -> List[Dict[str, Any]]:
+    def _clean_dblp_author_name(self, name: str) -> str:
         """
-        防弹的作者列表规范化
+        清洗 DBLP 作者名，去除 DBLP 唯一标识符
+        
+        DBLP 格式: "Xiaotian Dai 0001" -> "Xiaotian Dai"
+        这里的 0001 是 DBLP 的作者唯一标识符，用于区分同名作者
+        """
+        if not name:
+            return name
+        
+        import re
+        # 去除末尾的 4 位数字（DBLP ID）
+        cleaned = re.sub(r'\s+\d{4}$', '', name.strip())
+        return cleaned.strip()
+    
+    def _normalize_authors(self, authors_raw: Any, corresponding_author_name: str = None) -> List[Dict[str, Any]]:
+        """
+        防弹的作者列表规范化 - V7.2 升级：三层漏斗逻辑
+        
+        【第一作者识别规则】
+        - 绝对物理锁定：数组第一位 (index == 0) 就是一作
+        
+        【通讯作者识别规则 - 三层漏斗】
+        1. 如果提供了 corresponding_author_name，尝试匹配
+        2. 如果只有一个作者，他既是第一作者也是通讯作者
+        3. CS 领域降级潜规则：最后一位作者 (index == len - 1) 标记为通讯作者
         
         处理各种可能的输入格式：
         - List[Dict]: [{"name": "xxx", ...}, ...]
@@ -538,16 +563,19 @@ CCF 评级参考（计算机领域常见会议）：
                     # 已经是字典格式
                     name = a.get("name", "")
                     if name and isinstance(name, str):
+                        # 清洗 DBLP ID
+                        clean_name = self._clean_dblp_author_name(name)
                         authors.append({
-                            "name": name.strip(),
-                            "is_first_author": a.get("is_first_author", idx == 0),
-                            "is_corresponding_author": a.get("is_corresponding_author", False)
+                            "name": clean_name,
+                            "is_first_author": idx == 0,  # 绝对物理规则
+                            "is_corresponding_author": False  # 先置为 False，后面统一处理
                         })
                 elif isinstance(a, str) and a.strip():
-                    # 字符串格式
+                    # 字符串格式 - 清洗 DBLP ID
+                    clean_name = self._clean_dblp_author_name(a)
                     authors.append({
-                        "name": a.strip(),
-                        "is_first_author": idx == 0,
+                        "name": clean_name,
+                        "is_first_author": idx == 0,  # 绝对物理规则
                         "is_corresponding_author": False
                     })
         
@@ -558,11 +586,42 @@ CCF 评级参考（计算机领域常见会议）：
             for idx, name in enumerate(names):
                 name = name.strip()
                 if name:
+                    # 清洗 DBLP ID
+                    clean_name = self._clean_dblp_author_name(name)
                     authors.append({
-                        "name": name,
-                        "is_first_author": idx == 0,
+                        "name": clean_name,
+                        "is_first_author": idx == 0,  # 绝对物理规则
                         "is_corresponding_author": False
                     })
+        
+        # ========== 三层漏斗：通讯作者识别 ==========
+        if not authors:
+            return authors
+        
+        # 第一层：如果有 PDF 提取的通讯作者名字，尝试匹配
+        if corresponding_author_name:
+            corresponding_author_name = corresponding_author_name.strip().lower()
+            for author in authors:
+                if author["name"].strip().lower() == corresponding_author_name:
+                    author["is_corresponding_author"] = True
+                    logger.info(f"[PaperParser] ✅ PDF 首页提取通讯作者: {author['name']}")
+                    return authors
+            # 模糊匹配（处理缩写）
+            for author in authors:
+                if self._names_match(author["name"], corresponding_author_name):
+                    author["is_corresponding_author"] = True
+                    logger.info(f"[PaperParser] ✅ PDF 首页提取通讯作者(模糊匹配): {author['name']}")
+                    return authors
+        
+        # 第二层：如果只有一个作者，他既是第一作者也是通讯作者
+        if len(authors) == 1:
+            authors[0]["is_corresponding_author"] = True
+            logger.info(f"[PaperParser] ✅ 单作者论文，自动标记为通讯作者: {authors[0]['name']}")
+            return authors
+        
+        # 第三层：CS 领域降级潜规则 - 最后一位是 PI
+        authors[-1]["is_corresponding_author"] = True
+        logger.info(f"[PaperParser] ✅ CS 领域降级潜规则，最后一位标记为通讯作者: {authors[-1]['name']}")
         
         return authors
     
@@ -865,11 +924,207 @@ CCF 评级参考（计算机领域常见会议）：
         )
         final_metadata["input_type"] = input_type
         
+        # Step 6: DBLP 真理交叉验证引擎
+        # 对于计算机领域论文，DBLP 是最权威的数据源
+        # 数据融合策略：
+        # - Venue/Year/Authors: DBLP 最高优先级（真理级）
+        # - Abstract/Citation: 保留 Semantic Scholar/Google Scholar
+        paper_title = final_metadata.get("title", query)
+        
+        logger.info(f"[PaperParser] 🔍 启动 DBLP 交叉验证引擎...")
+        try:
+            dblp_scraper = DBLPScraper(timeout=15)
+            dblp_data = await dblp_scraper.search_paper(paper_title)
+            
+            if dblp_data:
+                logger.info(f"[PaperParser] ✅ DBLP 交叉验证成功!")
+                
+                # ========== DBLP 真理级字段覆盖 ==========
+                
+                # 1. Venue - DBLP 最权威
+                dblp_venue = dblp_data.get("venue")
+                if dblp_venue:
+                    original_venue = final_metadata.get("venue", "")
+                    if original_venue != dblp_venue:
+                        logger.info(f"[PaperParser] 📍 DBLP Venue 覆盖: '{original_venue}' -> '{dblp_venue}'")
+                    final_metadata["venue"] = dblp_venue
+                    final_metadata["dblp_verified_venue"] = True
+                
+                # 2. Year - DBLP 最准确
+                dblp_year = dblp_data.get("year")
+                if dblp_year:
+                    try:
+                        dblp_year_int = int(dblp_year) if isinstance(dblp_year, str) else dblp_year
+                        original_year = final_metadata.get("year")
+                        if original_year != dblp_year_int:
+                            logger.info(f"[PaperParser] 📅 DBLP Year 覆盖: '{original_year}' -> '{dblp_year_int}'")
+                        final_metadata["year"] = dblp_year_int
+                        final_metadata["dblp_verified_year"] = True
+                    except (ValueError, TypeError):
+                        pass
+                
+                # 3. Authors - DBLP 拼写最标准
+                dblp_authors = dblp_data.get("authors", [])
+                if dblp_authors and len(dblp_authors) > 0:
+                    # 规范化 DBLP 作者数据
+                    normalized_dblp_authors = []
+                    for author in dblp_authors:
+                        if isinstance(author, dict):
+                            normalized_dblp_authors.append({
+                                "name": author.get("name", ""),
+                                "source": "dblp"
+                            })
+                        elif isinstance(author, str):
+                            normalized_dblp_authors.append({
+                                "name": author,
+                                "source": "dblp"
+                            })
+                    
+                    if normalized_dblp_authors:
+                        # 合并作者：DBLP 提供标准拼写，保留原有的角色信息
+                        existing_authors = final_metadata.get("authors", [])
+                        merged_authors = self._merge_authors_with_dblp(
+                            existing_authors,
+                            normalized_dblp_authors
+                        )
+                        final_metadata["authors"] = merged_authors
+                        final_metadata["dblp_verified_authors"] = True
+                        logger.info(f"[PaperParser] 👥 DBLP 作者验证: {len(normalized_dblp_authors)} 位作者")
+                
+                # 4. DOI - 如果 DBLP 有而其他源没有
+                dblp_doi = dblp_data.get("doi")
+                if dblp_doi and not final_metadata.get("doi"):
+                    final_metadata["doi"] = dblp_doi
+                    logger.info(f"[PaperParser] 🔗 DBLP 补充 DOI: {dblp_doi}")
+                
+                # 5. 使用 DBLP 的 venue 重新匹配 CCF/CORE
+                if dblp_venue:
+                    new_ccf, new_core = verify_ranks(dblp_venue, None, None)
+                    if new_ccf:
+                        final_metadata["ccf_rank"] = new_ccf
+                        logger.info(f"[PaperParser] 🎯 DBLP venue 匹配 CCF: {new_ccf}")
+                    if new_core:
+                        final_metadata["core_rank"] = new_core
+                        logger.info(f"[PaperParser] 🎯 DBLP venue 匹配 CORE: {new_core}")
+                
+                # 标记数据来源
+                final_metadata["dblp_cross_validated"] = True
+                final_metadata["dblp_key"] = dblp_data.get("key", "")
+                
+            else:
+                logger.info(f"[PaperParser] ⚠️ DBLP 未找到该论文，使用原有数据源")
+                final_metadata["dblp_cross_validated"] = False
+                
+        except Exception as e:
+            logger.warning(f"[PaperParser] DBLP 交叉验证失败: {e}")
+            final_metadata["dblp_cross_validated"] = False
+        
         return {
             "success": True,
             "message": "论文解析成功",
             "data": final_metadata
         }
+    
+    def _merge_authors_with_dblp(
+        self,
+        existing_authors: List[Dict[str, Any]],
+        dblp_authors: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """
+        合并现有作者数据与 DBLP 作者数据
+        
+        策略：
+        - 使用 DBLP 的标准拼写
+        - 保留现有数据的角色信息（一作、通讯）
+        - 保留现有数据的机构信息
+        """
+        if not dblp_authors:
+            return existing_authors
+        
+        if not existing_authors:
+            # 没有现有数据，直接使用 DBLP
+            return dblp_authors
+        
+        # 建立名字到现有作者的映射（用于匹配）
+        existing_map = {}
+        for author in existing_authors:
+            name = author.get("name", "").lower().strip()
+            if name:
+                existing_map[name] = author
+        
+        merged = []
+        for dblp_author in dblp_authors:
+            dblp_name = dblp_author.get("name", "")
+            dblp_name_lower = dblp_name.lower().strip()
+            
+            # 尝试匹配现有作者
+            matched = False
+            for existing_name, existing_author in existing_map.items():
+                # 模糊匹配：名字相似度
+                if self._names_match(dblp_name_lower, existing_name):
+                    merged.append({
+                        "name": dblp_name,  # 使用 DBLP 标准拼写
+                        "institution": existing_author.get("institution"),
+                        "is_first_author": existing_author.get("is_first_author", False),
+                        "is_corresponding_author": existing_author.get("is_corresponding_author", False),
+                        "is_big_shot": existing_author.get("is_big_shot", False),
+                        "honors": existing_author.get("honors", []),
+                        "id": existing_author.get("id"),
+                        "source": "dblp_merged"
+                    })
+                    matched = True
+                    break
+            
+            if not matched:
+                # 新作者，直接添加
+                merged.append({
+                    "name": dblp_name,
+                    "source": "dblp"
+                })
+        
+        return merged
+    
+    def _names_match(self, name1: str, name2: str) -> bool:
+        """
+        判断两个作者名是否匹配
+        
+        支持缩写匹配：如 "J. Smith" 匹配 "John Smith"
+        """
+        if not name1 or not name2:
+            return False
+        
+        # 完全匹配
+        if name1 == name2:
+            return True
+        
+        # 移除多余空格
+        name1 = " ".join(name1.split())
+        name2 = " ".join(name2.split())
+        
+        # 分割名字部分
+        parts1 = name1.split()
+        parts2 = name2.split()
+        
+        if not parts1 or not parts2:
+            return False
+        
+        # 检查姓氏是否相同（假设姓氏在最后）
+        if parts1[-1].lower() == parts2[-1].lower():
+            return True
+        
+        # 检查首字母缩写匹配
+        # 如 "J. Smith" 匹配 "John Smith"
+        initials1 = "".join(p[0].lower() for p in parts1 if p)
+        initials2 = "".join(p[0].lower() for p in parts2 if p)
+        
+        if initials1 and initials2:
+            if initials1 == initials2:
+                return True
+            # 一个是另一个的前缀
+            if initials1.startswith(initials2) or initials2.startswith(initials1):
+                return True
+        
+        return False
     
     async def _search_by_url(self, url: str) -> Optional[Dict[str, Any]]:
         """

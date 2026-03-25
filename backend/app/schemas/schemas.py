@@ -129,6 +129,35 @@ class PaperUpdate(BaseModel):
         return normalize_rank_value(v)
 
 
+class AuthorRoleUpdate(BaseModel):
+    """作者角色更新模型"""
+    author_id: int = Field(..., description="作者ID")
+    is_first_author: Optional[bool] = Field(None, description="是否为第一作者")
+    is_corresponding_author: Optional[bool] = Field(None, description="是否为通讯作者")
+
+
+class PaperManualOverride(BaseModel):
+    """论文人工覆写请求模型 - 支持完整元数据编辑和作者角色调整"""
+    # 论文元数据
+    title: Optional[str] = Field(None, description="论文标题")
+    year: Optional[int] = Field(None, description="发表年份")
+    venue: Optional[str] = Field(None, description="发表会议/期刊")
+    ccf_rank: Optional[str] = Field(None, description="CCF评级 (手动覆写)")
+    core_rank: Optional[str] = Field(None, description="CORE评级 (手动覆写)")
+    abstract: Optional[str] = Field(None, description="摘要")
+    doi: Optional[str] = Field(None, description="DOI")
+    # 作者角色调整
+    authors_roles: Optional[List[AuthorRoleUpdate]] = Field(None, description="作者角色更新列表")
+    # 覆写标记
+    override_venue_rank: bool = Field(default=False, description="是否覆写 venue 自动匹配的评级")
+    
+    @field_validator('ccf_rank', 'core_rank', mode='before')
+    @classmethod
+    def validate_rank(cls, v):
+        """验证并规范化评级字段"""
+        return normalize_rank_value(v)
+
+
 class PaperResponse(PaperBase):
     """论文响应模型"""
     id: int = Field(..., description="论文ID")

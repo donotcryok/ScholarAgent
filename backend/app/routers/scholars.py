@@ -63,7 +63,12 @@ async def get_scholars(
     db: Session = Depends(get_db)
 ):
     """
-    获取学者列表
+    获取学者列表 - V7.3 升级：动态关联 Authors 表统计论文数
+    
+    实体链接策略：
+    - 通过 func.lower(name) 忽略大小写匹配 Author 表
+    - 统计 paper_author_links 中关联的论文数量
+    - 支持名字有微小差异的情况
     
     Args:
         page: 页码
@@ -72,8 +77,10 @@ async def get_scholars(
         is_big_shot: 是否大佬筛选
         
     Returns:
-        学者列表
+        学者列表（含动态计算的 paper_count）
     """
+    from sqlalchemy import func
+    
     query = db.query(Scholar)
     
     # 搜索
@@ -94,24 +101,39 @@ async def get_scholars(
     total = query.count()
     scholars = query.offset((page - 1) * page_size).limit(page_size).all()
     
+    # ========== V7.3: 动态关联 Authors 表统计论文数 ==========
+    scholars_data = []
+    for s in scholars:
+        # 通过忽略大小写的名字匹配，查找 Author 表中的作者
+        author = db.query(Author).filter(
+            func.lower(Author.name) == func.lower(s.name)
+        ).first()
+        
+        # 计算论文数量
+        paper_count = 0
+        if author:
+            # 统计该作者关联的论文数量
+            paper_count = db.query(PaperAuthorLink).filter(
+                PaperAuthorLink.author_id == author.id
+            ).count()
+        
+        scholars_data.append({
+            "id": s.id,
+            "name": s.name,
+            "institution": s.institution,
+            "profile_url": s.profile_url,
+            "research_interests": s.research_interests,
+            "is_big_shot": s.is_big_shot,
+            "honors": s.honors.split(",") if s.honors else [],
+            "paper_count": paper_count,  # 动态计算的论文数
+            "created_at": s.created_at.isoformat() if s.created_at else None
+        })
+    
     return ApiResponse(
         code=200,
         message="success",
         data={
-            "scholars": [
-                {
-                    "id": s.id,
-                    "name": s.name,
-                    "institution": s.institution,
-                    "profile_url": s.profile_url,
-                    "research_interests": s.research_interests,
-                    "is_big_shot": s.is_big_shot,
-                    "honors": s.honors.split(",") if s.honors else [],
-                    "paper_count": len(s.papers) if hasattr(s, 'papers') else 0,
-                    "created_at": s.created_at.isoformat() if s.created_at else None
-                }
-                for s in scholars
-            ],
+            "scholars": scholars_data,
             "total": total,
             "page": page,
             "page_size": page_size

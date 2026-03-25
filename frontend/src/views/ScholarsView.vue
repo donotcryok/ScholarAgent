@@ -152,17 +152,21 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-if="scholars.length === 0" class="col-span-full text-center py-12">
-        <svg class="w-16 h-16 mx-auto text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
-        </svg>
-        <p class="mt-4 text-gray-500">暂无学者数据</p>
-        <button
-          @click="showAddModal = true"
-          class="mt-2 text-indigo-600 hover:text-indigo-700"
+      <div v-if="scholars.length === 0" class="col-span-full">
+        <EmptyState
+          type="scholars"
+          title="您的学术星图还是一片虚空 ✨"
+          description="学者库空空如也，快去添加您关注的大佬吧！追踪他们的研究动态，洞察学术前沿。"
+          :show-action="!searchQuery"
+          action-text="添加第一位学者"
+          @action="showAddModal = true"
         >
-          添加第一位学者
-        </button>
+          <template #icon>
+            <svg class="w-full h-full" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+            </svg>
+          </template>
+        </EmptyState>
       </div>
     </div>
 
@@ -424,8 +428,11 @@
 
 <script setup>
 import { ref, onMounted, computed } from 'vue'
-import { getScholars, createScholar, updateScholar, deleteScholar as apiDeleteScholar, getTags, createTag as apiCreateTag, deleteTag as apiDeleteTag, getPapers } from '../api'
+import { useRouter } from 'vue-router'
+import { getScholars, createScholar, updateScholar, deleteScholar as apiDeleteScholar, getTags, createTag as apiCreateTag, deleteTag as apiDeleteTag } from '../api'
+import EmptyState from '../components/EmptyState.vue'
 
+const router = useRouter()
 const loading = ref(true)
 const scholars = ref([])
 const tags = ref([])
@@ -440,12 +447,6 @@ const selectedTagId = ref(null)
 const showAddModal = ref(false)
 const showTagModal = ref(false)
 const editingScholar = ref(null)
-
-// 学者论文弹窗状态
-const showPapersModal = ref(false)
-const selectedScholar = ref(null)
-const scholarPapers = ref([])
-const loadingPapers = ref(false)
 
 // 表单数据
 const formData = ref({
@@ -617,30 +618,9 @@ const deleteTag = async (id) => {
   }
 }
 
-// 查看学者论文
-const viewScholarPapers = async (scholar) => {
-  selectedScholar.value = scholar
-  showPapersModal.value = true
-  loadingPapers.value = true
-  scholarPapers.value = []
-  
-  try {
-    const response = await getPapers({ author_name: scholar.name, page: 1, page_size: 50 })
-    if (response.code === 200 && response.data) {
-      scholarPapers.value = response.data.papers || []
-    }
-  } catch (error) {
-    console.error('Failed to load scholar papers:', error)
-  } finally {
-    loadingPapers.value = false
-  }
-}
-
-// 关闭论文弹窗
-const closePapersModal = () => {
-  showPapersModal.value = false
-  selectedScholar.value = null
-  scholarPapers.value = []
+// 查看学者论文 - V7.3: 路由跳转带搜索参数
+const viewScholarPapers = (scholar) => {
+  router.push({ path: '/papers', query: { search: scholar.name } })
 }
 
 // 获取CCF等级颜色

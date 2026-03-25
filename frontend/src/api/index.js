@@ -120,6 +120,25 @@ export const updatePaper = (id, data) => {
 }
 
 /**
+ * 人工覆写论文元数据
+ * 支持完整元数据编辑和作者角色调整
+ * @param {number} id - 论文ID
+ * @param {Object} data - 覆写数据
+ * @param {string} data.title - 论文标题
+ * @param {number} data.year - 发表年份
+ * @param {string} data.venue - 发表会议/期刊
+ * @param {string} data.ccf_rank - CCF评级 (手动覆写)
+ * @param {string} data.core_rank - CORE评级 (手动覆写)
+ * @param {string} data.abstract - 摘要
+ * @param {string} data.doi - DOI
+ * @param {Array} data.authors_roles - 作者角色更新列表
+ * @param {boolean} data.override_venue_rank - 是否覆写 venue 自动匹配的评级
+ */
+export const manualOverridePaper = (id, data) => {
+  return api.put(`/papers/${id}/manual-override`, data)
+}
+
+/**
  * 删除论文
  * @param {number} id - 论文ID
  */

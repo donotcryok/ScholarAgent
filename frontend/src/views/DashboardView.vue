@@ -175,8 +175,12 @@
         <div v-if="loading" class="p-6 text-center text-gray-500">
           加载中...
         </div>
-        <div v-else-if="recentCitations.length === 0" class="p-6 text-center text-gray-500">
-          暂无引用数据
+        <div v-else-if="recentCitations.length === 0" class="p-6">
+          <EmptyState
+            type="citations"
+            title="引用网络还是一片宁静 🌙"
+            description="暂无引用数据，添加论文后点击「同步数据」获取引用信息"
+          />
         </div>
         <div 
           v-else
@@ -206,8 +210,12 @@
         <div v-if="loading" class="p-6 text-center text-gray-500">
           加载中...
         </div>
-        <div v-else-if="bigShotAuthors.length === 0" class="p-6 text-center text-gray-500">
-          暂无大佬学者数据
+        <div v-else-if="bigShotAuthors.length === 0" class="p-6">
+          <EmptyState
+            type="scholars"
+            title="尚未发现学术大佬 🔭"
+            description="大佬学者会在这里展示，您可以在学者库中标记重要学者"
+          />
         </div>
         <div 
           v-else
@@ -238,6 +246,7 @@
 <script setup>
 import { ref, onMounted, computed, watch } from 'vue'
 import { getDashboardStats, getRecentCitations, getBigShotAuthors } from '@/api'
+import EmptyState from '../components/EmptyState.vue'
 
 const loading = ref(true)
 const stats = ref({

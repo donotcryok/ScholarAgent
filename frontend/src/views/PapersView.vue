@@ -452,18 +452,20 @@
                   class="absolute right-0 mt-1 w-36 bg-white rounded-lg shadow-lg border border-gray-100 py-1 z-10"
                 >
                   <button
+                    @click="openEditDrawer(paper); activeDropdown = null"
+                    class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                  >
+                    ✏️ 编辑
+                  </button>
+                  <button
                     @click="copyBibTeX(paper); activeDropdown = null"
                     :disabled="bibtexLoadingId === paper.id"
                     class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 transition-colors disabled:opacity-50"
                   >
                     {{ bibtexLoadingId === paper.id ? '复制中...' : '📋 复制 BibTeX' }}
                   </button>
-                  <button
-                    @click="viewCitations(paper.id); activeDropdown = null"
-                    class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
-                  >
-                    📊 查看引用
-                  </button>
+                  <!-- 分隔线 -->
+                  <div class="border-t border-gray-100 my-1"></div>
                   <button
                     @click="confirmDeletePaper(paper.id)"
                     class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
@@ -475,9 +477,9 @@
             </div>
           </div>
 
-          <!-- 作者行 -->
-          <div class="flex flex-wrap items-center gap-1.5 mb-3">
-            <template v-for="(author, index) in paper.authors.slice(0, 4)" :key="author.id">
+          <!-- 作者行 - V7.1: 全量展示，自动换行 -->
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3">
+            <template v-for="(author, index) in paper.authors" :key="author.id">
               <!-- 一作标签 -->
               <span
                 v-if="author.is_first_author"
@@ -504,13 +506,10 @@
                 @click.left.stop="handleAuthorLeftClick(author)"
                 @contextmenu.prevent.stop="handleAuthorRightClick($event, author, paper)"
               >
-                {{ author.is_big_shot ? '⭐ ' : '' }}{{ author.name }}
+                {{ author.is_big_shot ? '⭐ ' : '' }}{{ cleanAuthorName(author.name) }}
               </span>
-              <span v-if="index < Math.min(paper.authors.length, 4) - 1" class="text-gray-300">·</span>
+              <span v-if="index < paper.authors.length - 1" class="text-gray-300">·</span>
             </template>
-            <span v-if="paper.authors.length > 4" class="text-sm text-gray-400">
-              +{{ paper.authors.length - 4 }} 更多
-            </span>
           </div>
 
           <!-- 摘要预览 (2行截断) -->
@@ -735,8 +734,26 @@
               <svg class="w-3 h-3 mr-1 text-indigo-500" fill="currentColor" viewBox="0 0 20 20">
                 <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
               </svg>
-              系统将从 Semantic Scholar / Google Scholar 获取论文信息
+              系统将从 Semantic Scholar / DBLP / Google Scholar 获取论文信息
             </p>
+            
+            <!-- 解析进度提示 -->
+            <div v-if="parsing" class="mt-3 p-3 bg-indigo-50 rounded-lg border border-indigo-100">
+              <div class="flex items-center gap-3">
+                <div class="flex-shrink-0">
+                  <svg class="animate-spin h-5 w-5 text-indigo-600" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                </div>
+                <div class="flex-1">
+                  <p class="text-sm font-medium text-indigo-900">正在解析论文元数据...</p>
+                  <p class="text-xs text-indigo-600 mt-0.5">
+                    🔍 查询 Semantic Scholar → 📚 DBLP 交叉验证 → 🎯 CCF 定级
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- 解析预览结果 -->
@@ -1271,12 +1288,218 @@
     cancel-text="取消"
     @confirm="handleDeleteConfirm"
   />
+
+  <!-- 编辑论文抽屉 -->
+  <Transition name="drawer">
+    <div v-if="showEditDrawer" class="fixed inset-0 z-50 overflow-hidden">
+      <!-- 遮罩层 -->
+      <div class="absolute inset-0 bg-black/50" @click="closeEditDrawer"></div>
+      
+      <!-- 抽屉主体 -->
+      <div class="absolute right-0 top-0 h-full w-full max-w-xl bg-white shadow-2xl flex flex-col">
+        <!-- 头部 -->
+        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gray-50">
+          <h3 class="text-lg font-semibold text-gray-900 flex items-center gap-2">
+            <span class="text-indigo-500">✏️</span>
+            编辑论文
+          </h3>
+          <button
+            @click="closeEditDrawer"
+            class="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+        
+        <!-- 内容区 -->
+        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+          <!-- 标题 -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">论文标题</label>
+            <input
+              v-model="editForm.title"
+              type="text"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+              placeholder="输入论文标题"
+            />
+          </div>
+          
+          <!-- 年份 -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">发表年份</label>
+            <input
+              v-model.number="editForm.year"
+              type="number"
+              min="1900"
+              max="2100"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+              placeholder="如 2024"
+            />
+          </div>
+          
+          <!-- Venue -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">
+              发表会议/期刊
+              <span class="text-xs text-gray-400 font-normal ml-1">(修改后将自动重新匹配评级)</span>
+            </label>
+            <input
+              v-model="editForm.venue"
+              type="text"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+              placeholder="如 ICCAD, DAC, TC"
+            />
+          </div>
+          
+          <!-- 评级覆写 -->
+          <div class="bg-gray-50 rounded-lg p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <label class="text-sm font-medium text-gray-700">手动覆写评级</label>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" v-model="editForm.override_venue_rank" class="sr-only peer">
+                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+              </label>
+            </div>
+            
+            <div v-if="editForm.override_venue_rank" class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">CCF 评级</label>
+                <select
+                  v-model="editForm.ccf_rank"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+                >
+                  <option :value="null">自动匹配</option>
+                  <option value="A">A</option>
+                  <option value="B">B</option>
+                  <option value="C">C</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">CORE 评级</label>
+                <select
+                  v-model="editForm.core_rank"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+                >
+                  <option :value="null">自动匹配</option>
+                  <option value="A*">A*</option>
+                  <option value="A">A</option>
+                  <option value="B">B</option>
+                  <option value="C">C</option>
+                </select>
+              </div>
+            </div>
+            <p v-else class="text-xs text-gray-500">开启后可手动指定 CCF/CORE 评级，跳过自动匹配</p>
+          </div>
+          
+          <!-- DOI -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">DOI</label>
+            <input
+              v-model="editForm.doi"
+              type="text"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
+              placeholder="如 10.1145/123456"
+            />
+          </div>
+          
+          <!-- 摘要 -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">摘要</label>
+            <textarea
+              v-model="editForm.abstract"
+              rows="4"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors resize-none"
+              placeholder="论文摘要..."
+            ></textarea>
+          </div>
+          
+          <!-- 作者角色调整 -->
+          <div v-if="editForm.authors && editForm.authors.length > 0">
+            <label class="block text-sm font-medium text-gray-700 mb-2">作者角色</label>
+            <div class="space-y-2 max-h-48 overflow-y-auto">
+              <div
+                v-for="(author, index) in editForm.authors"
+                :key="author.id"
+                class="flex items-center justify-between px-3 py-2 bg-gray-50 rounded-lg"
+              >
+                <span class="text-sm text-gray-700">
+                  <span class="text-gray-400 mr-2">{{ index + 1 }}.</span>
+                  {{ author.name }}
+                </span>
+                <div class="flex items-center gap-3">
+                  <label class="inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      :checked="author.is_first_author"
+                      @change="toggleFirstAuthor(index)"
+                      class="sr-only peer"
+                    />
+                    <span
+                      :class="[
+                        'px-2 py-1 text-xs font-medium rounded-full transition-colors',
+                        author.is_first_author
+                          ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                          : 'bg-gray-100 text-gray-400 border border-gray-200'
+                      ]"
+                    >
+                      First
+                    </span>
+                  </label>
+                  <label class="inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      :checked="author.is_corresponding_author"
+                      @change="author.is_corresponding_author = !author.is_corresponding_author"
+                      class="sr-only peer"
+                    />
+                    <span
+                      :class="[
+                        'px-2 py-1 text-xs font-medium rounded-full transition-colors',
+                        author.is_corresponding_author
+                          ? 'bg-blue-100 text-blue-700 border border-blue-200'
+                          : 'bg-gray-100 text-gray-400 border border-gray-200'
+                      ]"
+                    >
+                      通讯
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- 底部操作栏 -->
+        <div class="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50">
+          <button
+            @click="closeEditDrawer"
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+          >
+            取消
+          </button>
+          <button
+            @click="saveEdit"
+            :disabled="editSaving"
+            class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+          >
+            <svg v-if="editSaving" class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            {{ editSaving ? '保存中...' : '保存修改' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Transition>
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { getPapers, createPaper, createPaperAuto, createPaperFromPreview, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar, getScholarInsights, getPaperBibTeX } from '../api'
+import { useRouter, useRoute } from 'vue-router'
+import { getPapers, createPaper, createPaperAuto, createPaperFromPreview, parsePaper, searchPaperCandidates, deletePaper as deletePaperApi, aiSummarizePaper, getAuthorStats, uploadPdfFiles, previewPdfUpload, createScholar, getScholarInsights, getPaperBibTeX, manualOverridePaper } from '../api'
 import { toast } from '../composables/useToast'
 import { useSearchHistory } from '../composables/useSearchHistory'
 import SkeletonLoader from '../components/SkeletonLoader.vue'
@@ -1284,6 +1507,7 @@ import EmptyState from '../components/EmptyState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const router = useRouter()
+const route = useRoute()
 
 // 搜索历史
 const { addSearchQuery, clearHistory: clearSearchHistoryStore, removeQuery, getHistory } = useSearchHistory()
@@ -1315,6 +1539,22 @@ const uploading = ref(false)
 // 删除确认对话框状态
 const showDeleteConfirm = ref(false)
 const paperToDelete = ref(null)
+
+// 编辑抽屉状态
+const showEditDrawer = ref(false)
+const editSaving = ref(false)
+const editForm = ref({
+  id: null,
+  title: '',
+  year: null,
+  venue: '',
+  ccf_rank: null,
+  core_rank: null,
+  abstract: '',
+  doi: '',
+  override_venue_rank: false,
+  authors: []
+})
 const uploadProgress = ref(0)
 const uploadResults = ref([])
 const uploadErrors = ref([])
@@ -1367,6 +1607,8 @@ const showCandidatesModal = ref(false)
 const candidates = ref([])
 const selectedCandidate = ref(null)
 const searchingCandidates = ref(false)
+// V7.1: PDF 上传预览结果
+const currentPdfResult = ref(null)
 
 // AI 总结相关状态
 const aiLoadingId = ref(null)
@@ -1409,12 +1651,19 @@ const newPaper = ref({
   core_rank: ''
 })
 
+// 清洗作者名 - 去除 DBLP ID (如 "Xiaotian Dai 0001" -> "Xiaotian Dai")
+const cleanAuthorName = (name) => {
+  if (!name) return ''
+  // 去除末尾的 4 位数字（DBLP 唯一标识符）
+  return name.replace(/\s+\d{4}$/, '').trim()
+}
+
 // 格式化作者显示 - 处理对象数组或字符串数组
 const formatAuthors = (authors) => {
   if (!authors || !Array.isArray(authors)) return ''
   return authors.slice(0, 5).map(author => {
-    if (typeof author === 'string') return author
-    if (typeof author === 'object' && author !== null) return author.name || 'Unknown'
+    if (typeof author === 'string') return cleanAuthorName(author)
+    if (typeof author === 'object' && author !== null) return cleanAuthorName(author.name) || 'Unknown'
     return 'Unknown'
   }).join(', ')
 }
@@ -1778,6 +2027,110 @@ const closeAddModal = () => {
   }
 }
 
+// 编辑抽屉相关函数
+const openEditDrawer = (paper) => {
+  editForm.value = {
+    id: paper.id,
+    title: paper.title || '',
+    year: paper.year || null,
+    venue: paper.venue || '',
+    ccf_rank: paper.ccf_rank || null,
+    core_rank: paper.core_rank || null,
+    abstract: paper.abstract || '',
+    doi: paper.doi || '',
+    override_venue_rank: false,
+    authors: (paper.authors || []).map(a => ({
+      id: a.id,
+      name: a.name,
+      is_first_author: a.is_first_author || false,
+      is_corresponding_author: a.is_corresponding_author || false
+    }))
+  }
+  showEditDrawer.value = true
+}
+
+const closeEditDrawer = () => {
+  showEditDrawer.value = false
+  editForm.value = {
+    id: null,
+    title: '',
+    year: null,
+    venue: '',
+    ccf_rank: null,
+    core_rank: null,
+    abstract: '',
+    doi: '',
+    override_venue_rank: false,
+    authors: []
+  }
+}
+
+const toggleFirstAuthor = (index) => {
+  // 如果要设置为第一作者，先取消其他人的第一作者标记
+  if (!editForm.value.authors[index].is_first_author) {
+    editForm.value.authors.forEach((a, i) => {
+      if (i !== index) {
+        a.is_first_author = false
+      }
+    })
+  }
+  editForm.value.authors[index].is_first_author = !editForm.value.authors[index].is_first_author
+}
+
+const saveEdit = async () => {
+  if (!editForm.value.id) return
+  
+  editSaving.value = true
+  try {
+    // 构建请求数据
+    const payload = {
+      title: editForm.value.title || undefined,
+      year: editForm.value.year || undefined,
+      venue: editForm.value.venue || undefined,
+      abstract: editForm.value.abstract || undefined,
+      doi: editForm.value.doi || undefined,
+      override_venue_rank: editForm.value.override
+    }
+    
+    // 如果启用手动覆写，添加评级字段
+    if (editForm.value.override) {
+      payload.ccf_rank = editForm.value.ccf_rank || undefined
+      payload.core_rank = editForm.value.core_rank || undefined
+    }
+    
+    // 如果有作者角色变更，添加作者角色数据
+    if (editForm.value.authors.length > 0) {
+      payload.authors_roles = editForm.value.authors.map(a => ({
+        author_id: a.id,
+        is_first_author: a.is_first_author,
+        is_corresponding_author: a.is_corresponding_author
+      }))
+    }
+    
+    // 移除 undefined 字段
+    Object.keys(payload).forEach(key => {
+      if (payload[key] === undefined) {
+        delete payload[key]
+      }
+    })
+    
+    const response = await manualOverridePaper(editForm.value.id, payload)
+    
+    if (response.code === 200) {
+      toast.success('论文信息已更新')
+      closeEditDrawer()
+      loadPapers()
+    } else {
+      toast.error(response.message || '更新失败')
+    }
+  } catch (error) {
+    console.error('Failed to save edit:', error)
+    toast.error('保存失败，请稍后重试')
+  } finally {
+    editSaving.value = false
+  }
+}
+
 // 删除论文
 const confirmDeletePaper = (id) => {
   paperToDelete.value = id
@@ -2083,7 +2436,7 @@ const handleDrop = (event) => {
   }
 }
 
-// 上传文件
+// 上传文件 - V7.1 升级：PDF 智能解析提取管线
 const uploadFiles = async (files) => {
   // 重置所有状态
   uploading.value = true
@@ -2117,30 +2470,47 @@ const uploadFiles = async (files) => {
   }
   
   try {
-    const response = await uploadPdfFiles(validFiles, (progress) => {
+    // V7.1: 使用预览 API，获取候选列表供用户确认
+    const response = await previewPdfUpload(validFiles, (progress) => {
       uploadProgress.value = progress
     })
     
     if (response.code === 200 && response.data) {
-      // 处理成功结果
-      if (response.data.results && response.data.results.length > 0) {
-        uploadResults.value = response.data.results
-      }
-      // 处理错误（追加到前置校验错误）
-      if (response.data.errors && response.data.errors.length > 0) {
-        uploadErrors.value = [...uploadErrors.value, ...response.data.errors]
+      const results = response.data.results || []
+      
+      // 处理每个 PDF 的结果
+      for (const result of results) {
+        if (result.success && result.candidates && result.candidates.length > 0) {
+          // 有候选论文，展示给用户选择
+          candidates.value = result.candidates
+          showCandidatesModal.value = true
+          
+          // 记录当前处理的 PDF 信息
+          currentPdfResult.value = {
+            filename: result.filename,
+            extractedTitle: result.extracted_title,
+            extractedDoi: result.extracted_doi,
+            metadata: result.metadata
+          }
+          
+          toast.info(`📄 ${result.filename}`, `提取到标题: ${result.extracted_title?.slice(0, 50)}...`)
+        } else if (result.success && result.extracted_title) {
+          // 提取成功但无候选，提示用户手动输入
+          toast.warning(`📄 ${result.filename}`, '未找到匹配论文，请手动搜索添加')
+          // 自动填入搜索框
+          searchQuery.value = result.extracted_title
+        } else {
+          // 提取失败
+          uploadErrors.value.push({
+            filename: result.filename,
+            message: result.error || 'PDF 解析失败'
+          })
+        }
       }
       
-      // 刷新论文列表
+      // 刷新论文列表（如果有成功入库的）
       loadPapers()
       loadAuthorStats()
-      
-      // 5秒后清除结果
-      setTimeout(() => {
-        uploadResults.value = []
-        uploadErrors.value = []
-        uploadProgress.value = 0
-      }, 5000)
     } else {
       throw new Error(response.message || '上传失败')
     }
@@ -2164,6 +2534,7 @@ const uploadFiles = async (files) => {
     }]
   } finally {
     uploading.value = false
+    uploadProgress.value = 0
   }
 }
 
@@ -2206,6 +2577,12 @@ const handleKeyboardNavigation = (e) => {
 }
 
 onMounted(() => {
+  // V7.3: 检查 URL query 参数，支持从学者追踪跳转
+  const searchParam = route.query.search
+  if (searchParam && typeof searchParam === 'string') {
+    searchQuery.value = searchParam.trim()
+  }
+  
   loadPapers()
   loadAuthorStats()
   
@@ -2266,5 +2643,26 @@ onUnmounted(() => {
   .slide-leave-active {
     transition: none;
   }
+}
+
+/* 抽屉动画 */
+.drawer-enter-active,
+.drawer-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.drawer-enter-active .absolute.right-0,
+.drawer-leave-active .absolute.right-0 {
+  transition: transform 0.3s ease;
+}
+
+.drawer-enter-from,
+.drawer-leave-to {
+  opacity: 0;
+}
+
+.drawer-enter-from .absolute.right-0,
+.drawer-leave-to .absolute.right-0 {
+  transform: translateX(100%);
 }
 </style>

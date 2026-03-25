@@ -194,11 +194,22 @@ async def sync_paper_citations(
         paper.citation_count = saved_count
         db.commit()
         
+        # ========== 统计信息 ==========
+        total_fetched = len(citations) if citations else 0
+        self_citations_removed = total_fetched - saved_count
+        
         result['success'] = True
         result['count'] = saved_count
+        result['total_fetched'] = total_fetched
+        result['self_citations_removed'] = self_citations_removed
         result['message'] = f'成功同步 {saved_count} 条引用数据'
         
-        logger.info(f"[CitationSync] {result['message']}")
+        # 详细日志输出
+        logger.info(f"[CitationSync] ✅ 同步完成!")
+        logger.info(f"[CitationSync] 📊 获取到 {total_fetched} 条引文，已剔除 {self_citations_removed} 条自引用，保存 {saved_count} 条")
+        if result.get('source'):
+            logger.info(f"[CitationSync] 🔗 数据来源: {result['source']}")
+        
         return result
         
     except Exception as e:
